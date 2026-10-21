@@ -1,24 +1,29 @@
 #include "neh7100.h"
 
+// g_cfg.neh_reg[i] -> NEH7100 register address
+static const uint8_t CFG_REG_ADDR[5] = {0x00, 0x01, 0x03, 0x04, 0x05};
+
+static bool regIsAuto(int i) { return CFG_REG_ADDR[i] == 0x03 && g_cfg.neh_reg[i] == NEH_REG03_AUTO; }
+
 void NEH7100::begin() {
   Wire.begin();
 }
 
-uint8_t NEH7100::readRegister(uint8_t regAddr) {
+bool NEH7100::readRegister(uint8_t regAddr, uint8_t *val) {
   Wire.beginTransmission(address);
   Wire.write(regAddr);
-  Wire.endTransmission();
+  if (Wire.endTransmission() != 0) return false;
 
-  Wire.requestFrom(address, (uint8_t)1);
-  if (Wire.available()) return Wire.read();
-
-  return 0;
+  if (Wire.requestFrom(address, (uint8_t)1) != 1 || !Wire.available()) return false;
+  *val = Wire.read();
+  return true;
 }
 
-void NEH7100::readAll() {
-  for (int i = 0; i < 11; i++) {
-    reg[i] = readRegister(i);
+bool NEH7100::readAll() {
+  for (int i = 0; i < REG_COUNT; i++) {
+    if (!readRegister(i, &reg[i])) return false;
   }
+  return true;
 }
 
 void NEH7100::writeRegister(uint8_t reg, uint8_t val) {
@@ -27,23 +32,22 @@ void NEH7100::writeRegister(uint8_t reg, uint8_t val) {
   Wire.write(val);
   uint8_t status = Wire.endTransmission();
   if (status == 0) {
-    Serial.print("Ghi OK -> Reg 0x");
-    Serial.print(reg, HEX);
-    Serial.print(" = 0x");
-    Serial.println(reg, HEX);
+    Serial.printf("Ghi OK -> Reg 0x%02X = 0x%02X\r\n", reg, val);
   } else {
-    Serial.print("Ghi FAIL tại Reg 0x");
-    Serial.println(reg, HEX);
+    Serial.printf("Ghi FAIL tai Reg 0x%02X\r\n", reg);
   }
 }
 
 void NEH7100::writeAllConfigs() {
-  writeRegister(0x01, 0x67);
-  delay(10);
-  writeRegister(0x04, 0x20);
-  delay(10);
-  writeRegister(0x05, 0x06);
-  delay(10);
+  if (!g_cfg.neh_write) {
+    Serial.println("[NEH] NEH=0: no register writes, current read only");
+    return;
+  }
+  for (int i = 0; i < 5; i++) {
+    if (regIsAuto(i)) continue;  // REG03 is driven by updateFrequency()
+    writeRegister(CFG_REG_ADDR[i], g_cfg.neh_reg[i]);
+    delay(10);
+  }
 }
 
 uint16_t NEH7100::getCurrent_uA_x10() {
@@ -63,55 +67,41 @@ uint16_t NEH7100::getCurrent_uA_x10() {
 }
 
 void NEH7100::ensureConfig() {
-  readAll();
-
-  if (reg[0x00] != REG00_EXPECTED) {
-    writeRegister(0x00, REG00_EXPECTED);
+  if (!g_cfg.neh_write) return;
+  for (int i = 0; i < 5; i++) {
+    if (regIsAuto(i) || reg[CFG_REG_ADDR[i]] == g_cfg.neh_reg[i]) continue;
+    writeRegister(CFG_REG_ADDR[i], g_cfg.neh_reg[i]);
     delay(10);
   }
-
-  if (reg[0x01] != REG01_EXPECTED) {
-    writeRegister(0x01, REG01_EXPECTED);
-    delay(10);
-  }
-
-  if (reg[0x04] != REG04_EXPECTED) {
-    writeRegister(0x04, REG04_EXPECTED);
-    delay(10);
-  }
-
-  if (reg[0x05] != REG05_EXPECTED) {
-    writeRegister(0x05, REG05_EXPECTED);
-    delay(10);
-  }
-}
-
-void NEH7100::setFrequency(uint8_t fmax, uint8_t fmin) {
-  uint8_t val = encodeFreq(fmax, fmin);
-  writeRegister(0x03, val);
-  delay(10);
 }
 
 uint8_t NEH7100::encodeFreq(uint8_t fmax, uint8_t fmin) {
   return (fmax << 4) | (fmin);
 }
 
-void NEH7100::updateFrequency(uint16_t current_uA) {
+void NEH7100::updateFrequency(uint16_t current_x10) {
+  if (!g_cfg.neh_write || !g_cfg.nehauto_en || g_cfg.neh_reg[2] != NEH_REG03_AUTO) return;
 
-  if (current_uA < 20) {
+  const uint16_t *thr = g_cfg.nehauto_x10;
+  uint8_t val;
+  if (current_x10 < thr[0]) {
     // Night
-    setFrequency(FREQ_64K, FREQ_32K);
+    val = encodeFreq(FREQ_64K, FREQ_32K);
   }
-  else if (current_uA < 100) {
+  else if (current_x10 < thr[1]) {
     // Weak light
-    setFrequency(FREQ_128K, FREQ_32K);
+    val = encodeFreq(FREQ_128K, FREQ_32K);
   }
-  else if (current_uA < 250) {
+  else if (current_x10 < thr[2]) {
     // Medium
-    setFrequency(FREQ_512K, FREQ_64K);
+    val = encodeFreq(FREQ_512K, FREQ_64K);
   }
   else {
     // Strong
-    setFrequency(FREQ_1M, FREQ_128K);
+    val = encodeFreq(FREQ_1M, FREQ_128K);
+  }
+  if (reg[0x03] != val) {
+    writeRegister(0x03, val);
+    delay(10);
   }
 }
