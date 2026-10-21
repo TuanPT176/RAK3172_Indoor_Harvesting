@@ -7,6 +7,7 @@
 #include "sensor_manager.h"
 #include "LoRaWAN.h"
 #include "scheduler.h"
+#include "config_cli.h"
 
 // Runtime state machine
 enum SystemState {
@@ -34,6 +35,11 @@ private:
   SensorData last_sensor;
   Decision last_decision;
   uint16_t last_current_x10;
+  SchedCtx sched_ctx;
+  bool join_wait;
+  bool sleeping;
+  uint32_t sleep_deadline_ms;
+  uint32_t cycle_count;
   
   // State handlers
   void handleStateInit();

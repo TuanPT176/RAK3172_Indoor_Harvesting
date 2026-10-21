@@ -5,6 +5,7 @@ extern SensorData g_sensor;
 extern Decision d;
 extern uint16_t current_x10;
 extern bool tx_done;
+extern bool g_neh_ok;
 
 StateMachine::StateMachine() : currentState(STATE_INIT), tx_start_time(0) {
   pmic_ptr = nullptr;
@@ -12,10 +13,15 @@ StateMachine::StateMachine() : currentState(STATE_INIT), tx_start_time(0) {
   lora_ptr = nullptr;
   
   // Initialize last_decision to safe defaults
-  last_decision.sendNow = true;
-  last_decision.sleepTime = 1200;  // 20 phút
+  last_decision.send = true;
+  last_decision.sleep_s = 1200;  // 20 phút
   last_decision.state = 0;
   last_current_x10 = 0;
+  sched_ctx.t_prev_s = 0;
+  join_wait = false;
+  sleeping = false;
+  sleep_deadline_ms = 0;
+  cycle_count = 0;
 }
 
 void StateMachine::init(NEH7100 *pmic, SensorManager *sensor, LoRaWAN *lora) {
@@ -47,6 +53,11 @@ void StateMachine::update() {
 }
 
 void StateMachine::handleStateInit() {
+  // Config window after reset: stay awake so ATC+ commands are answered
+  if (cfgAwake()) {
+    delay(10);
+    return;
+  }
   // Init → collect & decide
   Serial.println("[SM] Initialization complete, starting data collection");
   Serial.flush();
@@ -56,10 +67,14 @@ void StateMachine::handleStateInit() {
 void StateMachine::handleStateCollectDecide() {
   // ============ THU THẬP DỮ LIỆU ============
   sensor_ptr->SensorWake();
-  pmic_ptr->readAll();
-  last_current_x10 = pmic_ptr->getCurrent_uA_x10();
-  pmic_ptr->ensureConfig();
-  pmic_ptr->updateFrequency(last_current_x10);
+  g_neh_ok = pmic_ptr->readAll();
+  last_current_x10 = g_neh_ok ? pmic_ptr->getCurrent_uA_x10() : 0;
+  if (g_neh_ok) {
+    pmic_ptr->ensureConfig();
+    pmic_ptr->updateFrequency(last_current_x10);
+  } else {
+    Serial.println("[SM] NEH7100 read failed");
+  }
   
   last_sensor = sensor_ptr->read();
   
@@ -70,12 +85,22 @@ void StateMachine::handleStateCollectDecide() {
   Serial.flush();
   
   // ============ ĐƯA RA QUYẾT ĐỊNH ============
-  last_decision = makeDecision(last_sensor.vbat, last_current_x10);
+  SchedMeas meas = { millis() / 1000, (uint16_t)(last_sensor.vbat * 1000 + 0.5f), last_current_x10, g_neh_ok };
+  last_decision = scheduler_decide(&g_cfg, &meas, &sched_ctx);
+  if (g_cfg.debug) last_decision.sleep_s = 30;
   
   Serial.print("[SM] Decision - State: ");
   Serial.print(last_decision.state);
   Serial.print(", Send: ");
-  Serial.println(last_decision.sendNow ? "YES" : "NO");
+  Serial.print(last_decision.send ? "YES" : "NO");
+  Serial.print(", Sleep: ");
+  Serial.println(last_decision.sleep_s);
+  if (g_cfg.lograte && ++cycle_count % g_cfg.lograte == 0) {
+    // LOG,uptime_s,mode,state,send,V_mV,Ih_x10,lux,T_next_s
+    Serial.printf("LOG,%lu,%u,%u,%u,%u,%u,%u,%lu\r\n", (unsigned long)meas.uptime_s, g_cfg.mode,
+                  last_decision.state, last_decision.send, meas.v_mV, meas.ih_x10,
+                  (unsigned)last_sensor.lux, (unsigned long)last_decision.sleep_s);
+  }
   Serial.flush();
   
   // Update global vars for LoRa
@@ -84,7 +109,7 @@ void StateMachine::handleStateCollectDecide() {
   current_x10 = last_current_x10;
   
   // Collect→Decide → Transmit or Sleep
-  if (!last_decision.sendNow) {
+  if (!last_decision.send) {
     Serial.println("[SM] No transmission needed");
     transitionTo(STATE_SLEEP);
   } else {
@@ -95,6 +120,13 @@ void StateMachine::handleStateCollectDecide() {
 void StateMachine::handleStateTransmit() {
   // ============ TRạNG THÁI TRUYỀN ĐẦU TIÊN ============
   if (tx_start_time == 0) {
+    if (lora_ptr->needsJoin()) {
+      Serial.println("[SM] OTAA not joined, joining...");
+      Serial.flush();
+      join_wait = lora_ptr->startJoin();
+      tx_start_time = millis();
+      return;
+    }
     // Lần đầu vào state này - khởi tạo transmit
     Serial.println("[SM] Starting transmission...");
     Serial.flush();
@@ -123,12 +155,30 @@ void StateMachine::handleStateTransmit() {
   
   // ============ CHỜ TX CALLBACK ============
   uint32_t elapsed = millis() - tx_start_time;
-  
+
+  // ============ CHỜ JOIN (OTAA) ============
+  if (join_wait || lora_ptr->needsJoin()) {
+    if (join_wait && !LoRaWAN::join_cb_done && elapsed < JOIN_TIMEOUT_MS) {
+      delay(20);
+      return;
+    }
+    join_wait = false;
+    tx_start_time = 0;
+    uint32_t retry_s = lora_ptr->joinFinished();
+    if (retry_s) {
+      Serial.printf("[SM] Join failed, retry in %lus\r\n", (unsigned long)retry_s);
+      last_decision.sleep_s = retry_s;
+      transitionTo(STATE_SLEEP);
+    }
+    return;  // joined: next update() sends the uplink
+  }
+
   if (elapsed > 30000) {
     Serial.println("\r\n[SM ERROR] TX timeout > 30s\r\n");
     Serial.flush();
     tx_done = false;
     tx_start_time = 0;
+    lora_ptr->processDownlink();
     transitionTo(STATE_SLEEP);
     return;
   }
@@ -138,6 +188,7 @@ void StateMachine::handleStateTransmit() {
     Serial.flush();
     tx_done = false;
     tx_start_time = 0;
+    lora_ptr->processDownlink();
     transitionTo(STATE_SLEEP);
     return;
   }
@@ -147,14 +198,28 @@ void StateMachine::handleStateTransmit() {
 }
 
 void StateMachine::handleStateSleep() {
-  // Prepare for sleep
-  Serial.println("[SM] Entering sleep mode");
-  Serial.flush();
+  if (!sleeping) {
+    // Prepare for sleep
+    Serial.println("[SM] Entering sleep mode");
+    sensor_ptr->SensorSleep();
+    Serial.printf("Try sleep %lus..\r\n", (unsigned long)last_decision.sleep_s);
+    Serial.flush();  // Đợi serial ghi xong
+    sleep_deadline_ms = millis() + last_decision.sleep_s * 1000;
+    sleeping = true;
+  }
 
-  lora_ptr->sleep(last_decision.sleepTime);
-  
-  // After sleep, return to IDLE
-  transitionTo(STATE_COLLECT_DECIDE);
+  int32_t left_ms = (int32_t)(sleep_deadline_ms - millis());
+  if (left_ms <= 0) {
+    sleeping = false;
+    transitionTo(STATE_COLLECT_DECIDE);
+    return;
+  }
+  if (cfgAwake()) {  // an ATC+ command arrived: stay responsive until the window closes
+    delay(10);
+    return;
+  }
+  // UART RX and LoRa events wake sleep.all() early; the next update() sleeps the rest
+  api.system.sleep.all((uint32_t)left_ms);
 }
 
 void StateMachine::transitionTo(SystemState newState) {
