@@ -53,6 +53,7 @@ enum { TLIM_MIN, TLIM_MAX, TLIM_HEARTBEAT };
 extern AppConfig g_cfg;
 
 void     cfg_defaults(AppConfig *c);
+uint16_t crc16_ccitt(const void *p, uint32_t len);
 uint16_t cfg_crc(const AppConfig *c);
 int      cfg_valid(const AppConfig *c);  // 1 if every field is in range and consistent
 

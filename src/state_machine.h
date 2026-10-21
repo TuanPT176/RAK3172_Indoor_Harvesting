@@ -35,11 +35,11 @@ private:
   SensorData last_sensor;
   Decision last_decision;
   uint16_t last_current_x10;
-  SchedCtx sched_ctx;
   bool join_wait;
   bool sleeping;
   uint32_t sleep_deadline_ms;
   uint32_t cycle_count;
+  uint32_t last_hist_save_s;
   
   // State handlers
   void handleStateInit();

@@ -31,15 +31,19 @@ void cfg_defaults(AppConfig *c) {
   c->crc16 = cfg_crc(c);
 }
 
-uint16_t cfg_crc(const AppConfig *c) {
-  const uint8_t *p = (const uint8_t *)c + offsetof(AppConfig, crc16) + sizeof c->crc16;
-  const uint8_t *end = (const uint8_t *)c + sizeof *c;
+uint16_t crc16_ccitt(const void *data, uint32_t len) {
+  const uint8_t *p = (const uint8_t *)data;
   uint16_t crc = 0xFFFF;
-  while (p < end) {
+  while (len--) {
     crc ^= (uint16_t)(*p++) << 8;
     for (int i = 0; i < 8; i++) crc = (crc & 0x8000) ? (uint16_t)((crc << 1) ^ 0x1021) : (uint16_t)(crc << 1);
   }
   return crc;
+}
+
+uint16_t cfg_crc(const AppConfig *c) {
+  uint32_t skip = offsetof(AppConfig, crc16) + sizeof c->crc16;
+  return crc16_ccitt((const uint8_t *)c + skip, sizeof *c - skip);
 }
 
 #define IN(x, lo, hi) ((x) >= (lo) && (x) <= (hi))

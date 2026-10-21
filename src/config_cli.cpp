@@ -4,13 +4,66 @@
 #include "scheduler.h"
 #include "LoRaWAN.h"
 
-#define CFG_FLASH_OFFSET 0
+#define CFG_FLASH_OFFSET  0
+#define HIST_FLASH_OFFSET 0x800  // own 2 KB flash page, rewritten every 6 h
+#define HIST_VERSION      1
 
 extern SensorData g_sensor;
 extern Decision d;
 extern uint16_t current_x10;
 extern bool g_neh_ok;
 extern LoRaWAN lora;
+extern SchedCtx g_sched;
+
+struct HistStore {
+  uint16_t version;
+  uint16_t crc16;     // over the bytes after this field
+  uint16_t n;
+  uint16_t pad;
+  uint32_t phase_s;   // time of day (s) at save time
+  float    k_cal;
+  float    h[CFG_MAX_SLOTS];
+};
+
+// millis() wraps after 49.7 days; accumulate so H[] slots and heartbeat stay continuous
+uint32_t uptimeS() {
+  static uint64_t acc_ms = 0;
+  static uint32_t last_ms = 0;
+  uint32_t now = millis();
+  acc_ms += (uint32_t)(now - last_ms);
+  last_ms = now;
+  return (uint32_t)(acc_ms / 1000);
+}
+
+static uint16_t histCrc(const HistStore *s) {
+  return crc16_ccitt((const uint8_t *)s + 4, sizeof *s - 4);
+}
+
+void histLoad() {
+  HistStore s;
+  if (api.system.flash.get(HIST_FLASH_OFFSET, (uint8_t *)&s, sizeof s) && s.version == HIST_VERSION &&
+      s.crc16 == histCrc(&s) && s.n == g_cfg.n_slots) {
+    memcpy(g_sched.hist.h, s.h, sizeof s.h);
+    g_sched.k_cal = s.k_cal;
+    // shortcut: no RTC, the phase resumes from the last save (error <= 6 h + reset time); add LoRaWAN DeviceTimeReq if slots must track wall time
+    g_sched.phase_offset_s = s.phase_s;
+    Serial.printf("[HIST] loaded N=%u phase=%lus k_cal=%.3f\r\n", s.n, (unsigned long)s.phase_s, s.k_cal);
+  } else {
+    Serial.println("[HIST] none / invalid -> empty");
+  }
+}
+
+bool histSave(uint32_t uptime_s) {
+  HistStore s;
+  memset(&s, 0, sizeof s);
+  s.version = HIST_VERSION;
+  s.n = g_sched.hist.n;
+  s.phase_s = (uptime_s + g_sched.phase_offset_s) % 86400;
+  s.k_cal = g_sched.k_cal;
+  memcpy(s.h, g_sched.hist.h, sizeof s.h);
+  s.crc16 = histCrc(&s);
+  return api.system.flash.set(HIST_FLASH_OFFSET, (uint8_t *)&s, sizeof s);
+}
 
 uint32_t g_awake_until_ms = CFG_WINDOW_MS;
 
@@ -143,7 +196,7 @@ bool cfgAwake() { return (int32_t)(g_awake_until_ms - millis()) > 0; }
 
 static void printStatus() {
   bool otaa = api.lorawan.njm.get();
-  Serial.printf("uptime_s=%lu mode=%u state=%u send=%u T_next=%lu\r\n", millis() / 1000, g_cfg.mode,
+  Serial.printf("uptime_s=%lu mode=%u state=%u send=%u T_next=%lu\r\n", uptimeS(), g_cfg.mode,
                 d.state, d.send, (unsigned long)d.sleep_s);
   Serial.printf("Vcap_mV=%u Ih_x10=%u neh_ok=%u lux=%u temp_x100=%d RH=%u\r\n",
                 (unsigned)(g_sensor.vbat * 1000 + 0.5f), current_x10, g_neh_ok, (unsigned)g_sensor.lux,
@@ -151,6 +204,31 @@ static void printStatus() {
   Serial.printf("NJM=%s joined=%u join_backoff_s=%lu cfg_window_s=%ld\r\n", otaa ? "OTAA" : "ABP",
                 !otaa || api.lorawan.njs.get(), (unsigned long)lora.join_backoff_s,
                 cfgAwake() ? (long)(g_awake_until_ms - millis()) / 1000 : 0L);
+  const SchedCtx *x = &g_sched;
+  Serial.printf("P_in=%.1f P_trend=%.1f(valid=%u) P_hat=%.1f uW k_cal=%.3f E=%.0f%% E_target=%.0f%% clipped=%u\r\n",
+                x->p_in_uW, x->p_trend_uW, x->trend_valid, x->p_hat_uW, x->k_cal,
+                100.0f * x->e_store_uJ / x->e_usable_uJ, 100.0f * x->e_target_uJ / x->e_usable_uJ, x->clipped);
+}
+
+// ATC+HIST=? prints H[] (uW, '-' = no data); ATC+HIST=0 clears H[] and k_cal, in RAM and flash
+static int atHist(SERIAL_PORT port, char *cmd, stParam *param) {
+  g_awake_until_ms = millis() + CFG_WINDOW_MS;
+  if (param->argc == 0 || (param->argc == 1 && !strcmp(param->argv[0], "?"))) {
+    const EmHist *h = &g_sched.hist;
+    Serial.printf("ATC+HIST=N:%u,slot:%u,phase_s:%lu,k_cal:%.3f\r\n", h->n,
+                  em_slot(&g_cfg, uptimeS() + g_sched.phase_offset_s),
+                  (unsigned long)((uptimeS() + g_sched.phase_offset_s) % 86400), g_sched.k_cal);
+    for (int k = 0; k < h->n; k++) {
+      if (h->h[k] < 0) Serial.print("-");
+      else Serial.print(h->h[k], 1);
+      Serial.print(k % 12 == 11 || k == h->n - 1 ? "\r\n" : ",");
+    }
+    return AT_OK;
+  }
+  if (param->argc != 1 || strcmp(param->argv[0], "0")) return AT_PARAM_ERROR;
+  em_hist_reset(&g_sched.hist, g_cfg.n_slots);
+  g_sched.k_cal = g_cfg.k_cal;
+  return histSave(uptimeS()) ? AT_OK : AT_ERROR;
 }
 
 static int atParam(SERIAL_PORT port, char *cmd, stParam *param) {
@@ -208,4 +286,5 @@ void cliRegister() {
   api.system.atMode.add((char *)"DEFAULT", (char *)"load defaults (ATC+SAVE to keep)", (char *)"DEFAULT", atAction);
   api.system.atMode.add((char *)"CFG", (char *)"print all config", (char *)"CFG", atAction);
   api.system.atMode.add((char *)"STATUS", (char *)"print runtime status", (char *)"STATUS", atAction);
+  api.system.atMode.add((char *)"HIST", (char *)"=? print H[] uW, =0 clear H[] and k_cal", (char *)"HIST", atHist);
 }

@@ -18,6 +18,7 @@ SensorData g_sensor;
 Decision d;
 uint16_t current_x10;
 bool g_neh_ok;
+SchedCtx g_sched;
 bool tx_done;
 
 void setup() {
@@ -26,6 +27,8 @@ void setup() {
   Serial.println("=========RESET=========");
   cfgLoad();
   cliRegister();
+  scheduler_init(&g_sched, &g_cfg);
+  histLoad();
   lora.begin();
   pmic.begin();
   pmic.writeAllConfigs();

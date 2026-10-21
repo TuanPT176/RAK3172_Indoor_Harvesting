@@ -1,8 +1,8 @@
 #include "LoRaWAN.h"
 #include "config_cli.h"
-#include "energy_model.h"
 
 extern bool tx_done;
+extern SchedCtx g_sched;
 
 volatile bool LoRaWAN::join_cb_done = false;
 static char dl_buf[256];
@@ -99,9 +99,7 @@ bool  LoRaWAN::uplink_routine(){
   const uint8_t data_len = 16;
   uint8_t *p = collected_data;
   uint16_t v_mV = (uint16_t)(g_sensor.vbat * 1000.0f + 0.5f);
-  const uint16_t *vl = g_cfg.vlim_mV;
-  float e_pct = 100.0f * em_store_uJ(g_cfg.cap_mF, v_mV, vl[VLIM_MIN]) /
-                em_store_uJ(g_cfg.cap_mF, vl[VLIM_FULL], vl[VLIM_MIN]);
+  float e_pct = 100.0f * g_sched.e_store_uJ / g_sched.e_usable_uJ;
 
   p[0] = 2;
   p[1] = (uint8_t)((g_cfg.mode << 4) | (d.state & 0x0F));
@@ -111,7 +109,7 @@ bool  LoRaWAN::uplink_routine(){
   put16(p + 7, current_x10);                                     // 0.1 uA
   put16(p + 9, (uint16_t)min(g_sensor.lux + 0.5f, 65535.0f));    // lux
   put16(p + 11, (uint16_t)min(d.sleep_s, (uint32_t)65535));      // T_next, s
-  put16(p + 13, 0);  // P_in estimate, 0.1 uW: filled by ENO-AP (MODE 2)
+  put16(p + 13, (uint16_t)min(g_sched.p_hat_uW * 10.0f + 0.5f, 65535.0f));  // P_hat_in, 0.1 uW
   p[15] = (uint8_t)min(e_pct, 255.0f);                           // E_store/E_usable, % (>100 above V_full)
 
   Serial.println("Data Packet:");

@@ -48,7 +48,9 @@ SensorData SensorManager::read() {
     delay(VBAT_SETTLE_MS - since_release);
   }
 
-  int adc_value = analogRead(VBAT_PIN);
+  uint32_t adc_sum = 0;
+  for (int i = 0; i < 8; i++) adc_sum += analogRead(VBAT_PIN);
+  float adc_value = adc_sum / 8.0f;
 
   // Calculate battery voltage: V = (ADC_raw/4095) * Vref * divider_ratio
   float voltage = (adc_value / ADC_MAX) * ADC_REF * VOLTAGE_DIVIDER;

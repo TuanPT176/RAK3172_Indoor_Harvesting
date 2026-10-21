@@ -6,6 +6,10 @@ extern Decision d;
 extern uint16_t current_x10;
 extern bool tx_done;
 extern bool g_neh_ok;
+extern SchedCtx g_sched;
+
+#define HIST_SAVE_PERIOD_S  21600  // H[] flash writes at most every 6 h
+
 
 StateMachine::StateMachine() : currentState(STATE_INIT), tx_start_time(0) {
   pmic_ptr = nullptr;
@@ -17,7 +21,7 @@ StateMachine::StateMachine() : currentState(STATE_INIT), tx_start_time(0) {
   last_decision.sleep_s = 1200;  // 20 phút
   last_decision.state = 0;
   last_current_x10 = 0;
-  sched_ctx.t_prev_s = 0;
+  last_hist_save_s = 0;
   join_wait = false;
   sleeping = false;
   sleep_deadline_ms = 0;
@@ -67,9 +71,18 @@ void StateMachine::handleStateInit() {
 void StateMachine::handleStateCollectDecide() {
   // ============ THU THẬP DỮ LIỆU ============
   sensor_ptr->SensorWake();
-  g_neh_ok = pmic_ptr->readAll();
-  last_current_x10 = g_neh_ok ? pmic_ptr->getCurrent_uA_x10() : 0;
-  if (g_neh_ok) {
+  // I_h: mean of 3 NEH7100 reads
+  uint32_t ih_sum = 0;
+  uint8_t ih_n = 0;
+  bool last_ok = false;
+  for (int i = 0; i < 3; i++) {
+    if (i) delay(20);
+    last_ok = pmic_ptr->readAll();
+    if (last_ok) { ih_sum += pmic_ptr->getCurrent_uA_x10(); ih_n++; }
+  }
+  g_neh_ok = ih_n > 0;
+  last_current_x10 = ih_n ? ih_sum / ih_n : 0;
+  if (last_ok) {  // reg[] is only complete after a successful read
     pmic_ptr->ensureConfig();
     pmic_ptr->updateFrequency(last_current_x10);
   } else {
@@ -85,8 +98,12 @@ void StateMachine::handleStateCollectDecide() {
   Serial.flush();
   
   // ============ ĐƯA RA QUYẾT ĐỊNH ============
-  SchedMeas meas = { millis() / 1000, (uint16_t)(last_sensor.vbat * 1000 + 0.5f), last_current_x10, g_neh_ok };
-  last_decision = scheduler_decide(&g_cfg, &meas, &sched_ctx);
+  SchedMeas meas = { uptimeS(), (uint16_t)(last_sensor.vbat * 1000 + 0.5f), last_current_x10, g_neh_ok };
+  last_decision = scheduler_decide(&g_cfg, &meas, &g_sched);
+  if (meas.uptime_s - last_hist_save_s >= HIST_SAVE_PERIOD_S) {
+    last_hist_save_s = meas.uptime_s;
+    Serial.printf("[HIST] save %s\r\n", histSave(meas.uptime_s) ? "OK" : "FAIL");
+  }
   if (g_cfg.debug) last_decision.sleep_s = 30;
   
   Serial.print("[SM] Decision - State: ");
@@ -94,7 +111,13 @@ void StateMachine::handleStateCollectDecide() {
   Serial.print(", Send: ");
   Serial.print(last_decision.send ? "YES" : "NO");
   Serial.print(", Sleep: ");
-  Serial.println(last_decision.sleep_s);
+  Serial.print(last_decision.sleep_s);
+  Serial.print(", P_in: ");
+  Serial.print(g_sched.p_in_uW, 1);
+  Serial.print(" uW, P_hat: ");
+  Serial.print(g_sched.p_hat_uW, 1);
+  Serial.print(" uW, k_cal: ");
+  Serial.println(g_sched.k_cal, 3);
   if (g_cfg.lograte && ++cycle_count % g_cfg.lograte == 0) {
     // LOG,uptime_s,mode,state,send,V_mV,Ih_x10,lux,T_next_s
     Serial.printf("LOG,%lu,%u,%u,%u,%u,%u,%u,%lu\r\n", (unsigned long)meas.uptime_s, g_cfg.mode,

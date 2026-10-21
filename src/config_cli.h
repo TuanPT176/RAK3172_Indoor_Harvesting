@@ -13,5 +13,8 @@ bool cfgSave();                 // g_cfg -> flash
 void cliRegister();             // register all ATC+ commands
 void cfgApplyText(char *txt);   // downlink: "MODE=1;PERIOD=900;SAVE"
 bool cfgAwake();                // true while the config window is open
+void histLoad();                // flash -> g_sched H[], k_cal, slot phase (if N matches)
+bool histSave(uint32_t uptime_s);
+uint32_t uptimeS();              // seconds since boot, wrap-free
 
 #endif
