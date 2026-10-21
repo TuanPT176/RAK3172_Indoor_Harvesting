@@ -81,6 +81,20 @@ static Decision mode_eno(const AppConfig *c, const SchedMeas *m, SchedCtx *x) {
   return mk(true, ti, 0);
 }
 
+void scheduler_set_time_of_day(SchedCtx *x, uint32_t uptime_s, uint32_t tod_s) {
+  EmHist *h = &x->hist;
+  uint32_t old_tod = (uptime_s + x->phase_offset_s) % 86400u;
+  uint32_t slot_s = 86400u / h->n;
+  uint32_t shift = (tod_s / slot_s + h->n - old_tod / slot_s) % h->n;  // current slot maps to current slot
+  float tmp[CFG_MAX_SLOTS];
+  for (int k = 0; k < h->n; k++) tmp[(k + shift) % h->n] = h->h[k];
+  for (int k = 0; k < h->n; k++) h->h[k] = tmp[k];
+  x->phase_offset_s = (tod_s + 86400u - uptime_s % 86400u) % 86400u;
+  h->cur = 0xFF;  // drop the partial slot, it was accumulated under the old phase
+  h->acc_e = h->acc_t = 0.0f;
+  h->acc_clip = 0;
+}
+
 Decision scheduler_decide(const AppConfig *cfg, const SchedMeas *m, SchedCtx *ctx) {
   Decision d;
   if (!ctx->started) ctx->last_tx_s = m->uptime_s;  // heartbeat counts from boot

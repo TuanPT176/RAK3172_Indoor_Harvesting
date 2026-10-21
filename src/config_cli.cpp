@@ -45,7 +45,7 @@ void histLoad() {
       s.crc16 == histCrc(&s) && s.n == g_cfg.n_slots) {
     memcpy(g_sched.hist.h, s.h, sizeof s.h);
     g_sched.k_cal = s.k_cal;
-    // shortcut: no RTC, the phase resumes from the last save (error <= 6 h + reset time); add LoRaWAN DeviceTimeReq if slots must track wall time
+    // shortcut: no RTC, the phase resumes from the last save (error <= 6 h + reset time); re-send ATC+TIME after a reset, or add LoRaWAN DeviceTimeReq for hands-off sync
     g_sched.phase_offset_s = s.phase_s;
     Serial.printf("[HIST] loaded N=%u phase=%lus k_cal=%.3f\r\n", s.n, (unsigned long)s.phase_s, s.k_cal);
   } else {
@@ -231,6 +231,29 @@ static int atHist(SERIAL_PORT port, char *cmd, stParam *param) {
   return histSave(uptimeS()) ? AT_OK : AT_ERROR;
 }
 
+static bool parseNum(const char *s, unsigned max, unsigned *v) {
+  if (!*s || strlen(s) > 2) return false;
+  for (const char *c = s; *c; c++) if (!isdigit((unsigned char)*c)) return false;
+  *v = atoi(s);
+  return *v <= max;
+}
+
+// ATC+TIME=hh:mm sets the time of day so H[] slots follow wall time (rotates learned H[], saves to flash)
+static int atTime(SERIAL_PORT port, char *cmd, stParam *param) {
+  g_awake_until_ms = millis() + CFG_WINDOW_MS;
+  uint32_t up = uptimeS();
+  if (param->argc == 0 || (param->argc == 1 && !strcmp(param->argv[0], "?"))) {
+    uint32_t tod = (up + g_sched.phase_offset_s) % 86400;
+    Serial.printf("ATC+TIME=%02lu:%02lu\r\n", (unsigned long)(tod / 3600), (unsigned long)(tod % 3600 / 60));
+    return AT_OK;
+  }
+  unsigned hh, mm;
+  // RUI3 splits arguments on ':', so "hh:mm" arrives as two
+  if (param->argc != 2 || !parseNum(param->argv[0], 23, &hh) || !parseNum(param->argv[1], 59, &mm)) return AT_PARAM_ERROR;
+  scheduler_set_time_of_day(&g_sched, up, hh * 3600 + mm * 60);
+  return histSave(up) ? AT_OK : AT_ERROR;
+}
+
 static int atParam(SERIAL_PORT port, char *cmd, stParam *param) {
   const Param *p = findParam(cmd + 4);  // cmd is "ATC+NAME"
   if (!p) return AT_ERROR;
@@ -287,4 +310,5 @@ void cliRegister() {
   api.system.atMode.add((char *)"CFG", (char *)"print all config", (char *)"CFG", atAction);
   api.system.atMode.add((char *)"STATUS", (char *)"print runtime status", (char *)"STATUS", atAction);
   api.system.atMode.add((char *)"HIST", (char *)"=? print H[] uW, =0 clear H[] and k_cal", (char *)"HIST", atHist);
+  api.system.atMode.add((char *)"TIME", (char *)"=hh:mm set time of day for H[] slots, =? read", (char *)"TIME", atTime);
 }

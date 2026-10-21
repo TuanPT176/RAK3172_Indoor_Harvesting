@@ -158,6 +158,16 @@ int main(void) {
   printf("k_cal: %.3f (expect 1.3)\n", x.k_cal);
   assert(fabsf(x.k_cal - 1.3f) < 0.06f);
 
+  // 10. ATC+TIME: set 12:00 at uptime 1000 s; H[] learned at boot-relative slot 0 moves to slot 24
+  scheduler_init(&x, &cfg);
+  x.hist.h[0] = 77.0f;
+  scheduler_set_time_of_day(&x, 1000, 12 * 3600);
+  assert((1000 + x.phase_offset_s) % 86400 == 12 * 3600 && em_slot(&cfg, 1000 + x.phase_offset_s) == 24);
+  assert(x.hist.h[24] == 77.0f && x.hist.h[0] == EM_NO_DATA && x.hist.cur == 0xFF);
+  // later the clock said 12:43 (slot 25) but it is really 00:00 (slot 0): shift by -25 slots
+  scheduler_set_time_of_day(&x, 90000, 0);
+  assert((90000 + x.phase_offset_s) % 86400 == 0 && x.hist.h[(24 + 48 - 25) % 48] == 77.0f);
+
   puts("test_eno: OK");
   return 0;
 }

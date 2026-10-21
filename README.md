@@ -131,6 +131,7 @@ Writes are range- and consistency-checked as a whole and apply immediately; `ATC
 | `ATC+DEFAULT` | – | load defaults into RAM (then `ATC+SAVE`) |
 | `ATC+CFG` | – | print all `ATC+` values |
 | `ATC+STATUS` | – | uptime, mode/state, last V/I_h/lux/T/RH, NEH ok, NJM/joined, join backoff, window left, P_in/P_trend/P̂_in, k_cal, E/E_target % |
+| `ATC+TIME` | `=hh:mm` / `=?` | set/read the time of day used for H[] slots (learned H[] rotates along, saved to flash) |
 | `ATC+HIST` | `=?` / `=0` | print H[k] (µW, `-` = no data), slot, phase, k_cal / clear H[] + k_cal (RAM and flash) |
 
 ## 4. LoRaWAN (TTN, AS923-2) with native RUI3 AT
@@ -214,7 +215,7 @@ The estimators run in every mode, so H[] and the payload's P̂_in are comparable
 4. Daily profile H[N]: power is integrated per slot (`slot = t_day / (86400/N)`); leaving a slot does
    `H[k] = α·P_avg + (1−α)·H[k]` (first value assigned). Samples with V ≥ V_full may only raise H[k].
    H[], k_cal and the slot phase are saved to flash every 6 h (no RTC: after a reset the phase resumes
-   from the last save).
+   from the last save; set wall time with `ATC+TIME=hh:mm`).
 5. `P̂_in` = mean H over the next `horizon` slots (current slot `0.5·P_in + 0.5·H[k]`, empty slots → P_in).
 6. `E_night` = next run of slots with H < 2 µW (unknown = dark) × slot_s × (P_sleep + E_cycle/T_max);
    `E_target = max(f_target·E_usable, E_night)`.

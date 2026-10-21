@@ -49,6 +49,8 @@ extern const uint32_t sched_ctx_size;  // sizeof(SchedCtx), checked by the simul
 
 void     scheduler_init(SchedCtx *ctx, const AppConfig *cfg);
 Decision scheduler_decide(const AppConfig *cfg, const SchedMeas *m, SchedCtx *ctx);
+// Align H[] slots with wall time: tod_s = seconds since midnight now; learned H[] rotates along
+void     scheduler_set_time_of_day(SchedCtx *ctx, uint32_t uptime_s, uint32_t tod_s);
 
 #ifdef __cplusplus
 }
