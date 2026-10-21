@@ -1,4 +1,4 @@
-# 🌧️ Rain Gauge LoRaWAN Node (RAK3172)
+# RAK3172 Indoor Harvesting Node
 
 This project is an **energy-harvesting LoRaWAN sensor node** for environmental monitoring. It supports ultra-low power operation using a supercapacitor and solar harvesting.
 
@@ -29,8 +29,9 @@ Features:
 │   |   └── flow.json
 |   └──grafana/
 │       └── dashboard.json
-├── Hardware/                       # Open-source hardware (PCB, schematic)
-└── RainGauge_LoRaWAN_ABP_Lib.ino   # Main firmware
+├── tools/test/                     # gcc unit tests (pure-C config/scheduler)
+├── tools/decoder/                  # TTN payload v2 decoder
+└── RAK3172_Indoor_Harvesting.ino   # Main firmware
 └── README.md
 ```
 
@@ -89,60 +90,124 @@ Indoor PV Panel → NEH7100 → Supercapacitor → MCU
 
 ---
 
-## 3. Configuration
+## 3. Configuration (UART, no recompiling)
 
-Edit `config.h`:
+Everything is configured over the RUI3 AT console (115200 8N1). The firmware **never writes
+LoRaWAN keys or radio parameters**: they are stored by RUI3 itself through its native AT commands.
 
-```cpp id="i2z2p3"
-#define VBAT_PIN PA15
+**When can I type commands?**
+- For **60 s after reset** the node stays awake (config window). Any `ATC+` command restarts the 60 s.
+- While sleeping, UART RX does wake `sleep.all()` (RUI3 `HAL_UARTEx_WakeupCallback`), but the first
+  character can be lost: send an empty line / `AT` first, then the command. The node re-sleeps for
+  the rest of its period, so the schedule is not shifted.
+- Remotely: downlink on `FPORT` downlink port (default 10), ASCII, e.g. `MODE=1;PERIOD=900;SAVE`.
+
+### Application commands (`ATC+`)
+
+Read: `ATC+X=?` · write: `ATC+X=a,b,...` (`:` also accepted) → `OK` / `AT_PARAM_ERROR`.
+Writes are range- and consistency-checked as a whole and apply immediately; `ATC+SAVE` persists them
+(flash, CRC-16 + version; bad CRC/version → defaults).
+
+| Command | Values (default) | Meaning |
+|---|---|---|
+| `ATC+MODE` | `2` | 0 fixed period, 1 threshold baseline, 2 ENO-AP (*not implemented yet → runs MODE 1*) |
+| `ATC+PERIOD` | `600` | MODE 0 period, s (30–65535) |
+| `ATC+THRV` | `2800,3000,3300` | MODE 1 V thresholds crit, low, normal (mV, ascending) |
+| `ATC+THRI` | `400` | MODE 1 light/dark threshold, **0.1 µA** (400 = 40 µA) |
+| `ATC+THRT` | `600,900,1200,1200,1800,3600` | MODE 1 sleep s: high, normal+light, normal+dark, low+light, low+dark, crit |
+| `ATC+CAP` | `10000` | supercap, mF |
+| `ATC+VLIM` | `2600,2800,2700,3700` | V_min, V_tx_min, V_crit, V_full (mV, V_min < V_crit ≤ V_tx_min < V_full) |
+| `ATC+TLIM` | `600,3600,10800` | T_min, T_max, T_heartbeat (s) |
+| `ATC+ALG` | `0.5,48,24,0.5,1.0` | α, N slots (≤96, divides 86400), horizon (≤N), f_target, K |
+| `ATC+EIN` | `6,0.05,1.0` | W (3–32), λ, k_cal (0.5–2) |
+| `ATC+LOAD` | `80000,30,5` | E_cycle µJ, P_sleep µW, P_leak µW |
+| `ATC+NEH` | `0x48,0x67,auto,0x20,0x06` | REG00, REG01, REG03 (`auto` = NEHAUTO), REG04, REG05. `ATC+NEH=0`: no I2C writes, current read only |
+| `ATC+NEHAUTO` | `1,200,1000,2500` | REG03 auto enable, thresholds 0.1 µA (night/weak/medium/strong) |
+| `ATC+FPORT` | `2,10` | uplink port, config-downlink port |
+| `ATC+DEBUG` | `0` | 1 = force 30 s sleep |
+| `ATC+LOGRATE` | `0` | print `LOG,uptime_s,mode,state,send,V_mV,Ih_x10,lux,T_next_s` every n cycles (0 off) |
+| `ATC+SAVE` | – | write config to flash |
+| `ATC+DEFAULT` | – | load defaults into RAM (then `ATC+SAVE`) |
+| `ATC+CFG` | – | print all `ATC+` values |
+| `ATC+STATUS` | – | uptime, mode/state, last V/I_h/lux/T/RH, NEH ok, NJM/joined, join backoff, window left |
+
+## 4. LoRaWAN (TTN, AS923-2) with native RUI3 AT
+
+ABP (keys come from the TTN console, never from this repo):
+
+```
+AT+NWM=1
+AT+NJM=0
+AT+BAND=9
+AT+DEVADDR=<8 hex>
+AT+APPSKEY=<32 hex>
+AT+NWKSKEY=<32 hex>
+AT+CLASS=A
+AT+ADR=1
+AT+DR=5
+AT+TXP=0
+AT+CFM=0
+ATZ
 ```
 
----
+OTAA (the firmware joins by itself when a send is due; failed joins back off 30 s → 60 → … → 30 min):
 
-## 4. LoRaWAN (TTN)
+```
+AT+NWM=1
+AT+NJM=1
+AT+BAND=9
+AT+DEVEUI=<16 hex>
+AT+APPEUI=<16 hex>
+AT+APPKEY=<32 hex>
+AT+ADR=1
+AT+CFM=0
+ATZ
+```
 
-Supports:
+Confirmed/retry come from `AT+CFM` / `AT+RETY`; join tries from the stored `AT+JOIN` parameters.
 
-* OTAA 
-* ABP (Used)
+# 📦 Payload v2 (FPORT 2, 16 bytes, big-endian)
 
----
+| Byte | Field | Unit |
+|---:|---|---|
+| 0 | version = 2 | |
+| 1 | `mode << 4 \| state` | |
+| 2–3 | temperature, int16 | 0.01 °C |
+| 4 | humidity, uint8 | % |
+| 5–6 | Vcap, uint16 | mV |
+| 7–8 | I_h, uint16 | 0.1 µA |
+| 9–10 | lux, uint16 | lx |
+| 11–12 | T_next, uint16 | s |
+| 13–14 | P̂_in, uint16 | 0.1 µW (0 until ENO-AP) |
+| 15 | E_store/E_usable, uint8 | % (>100 above V_full) |
 
-# 📦 Payload Format
+TTN decoder: [tools/decoder/ttn_decoder_v2.js](tools/decoder/ttn_decoder_v2.js) (test: `node tools/decoder/test_decoder.js`).
 
-| Byte | Data                       |
-| ---- | ---------------------------|
-| 0-1  | Temperature                |
-| 2    | Humidity                   |
-| 3-4  | Voltage supercapacitor     |
-| 5-6  | Current                    |
-| 7    | State                      |
-| 8-9  | Lux                        |
----
+# 🧠 Schedulers
 
-# 🧠 Energy-Aware Scheduler
+`scheduler_decide(&cfg, &meas, &ctx)` (pure C, [src/scheduler.c](src/scheduler.c)).
 
-This table defines system behavior based on battery voltage (VBAT) and current conditions.
+MODE 0: send every `PERIOD`, state 15. MODE 1 (baseline threshold, current compared in 0.1 µA):
 
-| State | Status Name     | VBAT Condition | Current Condition | LoRa Tx | Sleep (s) | Sleep (min) | Description                          |
-|------:|----------------|----------------|-------------------|---------|-----------|--------------|--------------------------------------|
-| 30    | 🔴 CRITICAL     | < 2.8V         | Any               | ❌ No   | 3600      | 60           | Near shutdown → maximum power saving |
-| 20    | 🟡 LOW - Night  | 2.8–3.0V       | < 40 µA           | ✅ Yes  | 1800      | 30           | Low battery + no energy harvesting   |
-| 21    | 🟡 LOW - Day    | 2.8–3.0V       | ≥ 40 µA           | ✅ Yes  | 1200      | 20           | Low battery but charging             |
-| 10    | 🟢 NORMAL - Night | 3.0–3.3V    | < 40 µA           | ✅ Yes  | 1200      | 20           | Stable but no energy harvesting      |
-| 11    | 🟢 NORMAL - Day | 3.0–3.3V       | ≥ 40 µA           | ✅ Yes  | 900       | 15           | Stable + charging                    |
-| 0     | 🔵 HIGH         | ≥ 3.3V         | Any               | ✅ Yes  | 600       | 10           | Energy surplus                       |
+| State | Name | Vcap | I_h | TX | Sleep |
+|---:|---|---|---|---|---|
+| 13 | CRITICAL | < THRV[0] | any | no | THRT[5] |
+| 12 | LOW dark | < THRV[1] | < THRI | yes | THRT[4] |
+| 11 | LOW light | < THRV[1] | ≥ THRI | yes | THRT[3] |
+| 10 | NORMAL dark | < THRV[2] | < THRI | yes | THRT[2] |
+| 9 | NORMAL light | < THRV[2] | ≥ THRI | yes | THRT[1] |
+| 8 | HIGH | ≥ THRV[2] | any | yes | THRT[0] |
 
-## Notes
+Unit tests (gcc, e.g. MSYS2 ucrt64):
 
-- **VBAT**: Battery voltage level.
-- **Current Condition** is used to determine whether energy harvesting (e.g., solar) is active.
-- **LoRa Tx**: Indicates whether LoRa transmission is enabled.
-- Sleep duration dynamically adjusts to conserve power.
+```
+cd tools/test
+gcc -std=c99 -Wall -I../../src test_config_sched.c ../../src/app_config.c ../../src/scheduler.c ../../src/energy_model.c -o t && ./t
+```
 
 # 🛠️ Hardware (Open Source)
 
-📁 Located in `/Hardware`
+📁 Located in `/Hardware` of the original RainGauge_LoRaWAN_ABP_Lib repo
 
 ## Included Files:
 
