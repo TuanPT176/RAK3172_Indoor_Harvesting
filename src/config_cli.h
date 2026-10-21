@@ -1,0 +1,17 @@
+#ifndef config_cli_h
+#define config_cli_h
+
+#include <Arduino.h>
+#include "app_config.h"
+
+#define CFG_WINDOW_MS  60000  // stay awake this long after reset / after any ATC+ command
+
+extern uint32_t g_awake_until_ms;
+
+void cfgLoad();                 // flash -> g_cfg, defaults if version/CRC/range is wrong
+bool cfgSave();                 // g_cfg -> flash
+void cliRegister();             // register all ATC+ commands
+void cfgApplyText(char *txt);   // downlink: "MODE=1;PERIOD=900;SAVE"
+bool cfgAwake();                // true while the config window is open
+
+#endif
