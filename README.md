@@ -24,7 +24,7 @@ Features:
 ```id="h4b3f0"
 .
 ├── src/                            # Firmware source code
-├── docs/                           # Documentation (CODE_SUMMARY.md = code overview)
+├── docs/                           # CODE_SUMMARY, SETUP_ABP_OTAA, MODES, SCENARIO_AB_TEST
 │   └── node-red/
 │   |   └── flow.json
 |   └──grafana/
@@ -92,6 +92,10 @@ Indoor PV Panel → NEH7100 → Supercapacitor → MCU
 ---
 
 ## 3. Configuration (UART, no recompiling)
+
+Step-by-step guides: [docs/SETUP_ABP_OTAA.md](docs/SETUP_ABP_OTAA.md) (first setup, ABP/OTAA flows),
+[docs/MODES.md](docs/MODES.md) (MODE 0/1/2 with their ATC+ commands), [docs/SCENARIO_AB_TEST.md](docs/SCENARIO_AB_TEST.md)
+(worked example: office node, 7 days MODE 1 vs 7 days MODE 2).
 
 Everything is configured over the RUI3 AT console (115200 8N1). The firmware **never writes
 LoRaWAN keys or radio parameters**: they are stored by RUI3 itself through its native AT commands.

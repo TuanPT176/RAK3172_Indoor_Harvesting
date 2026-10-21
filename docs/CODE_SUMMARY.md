@@ -3,7 +3,8 @@
 Cập nhật: 2026-10-21 (commit `84cda5b`). Firmware Arduino (RAKwireless RUI3 BSP 4.2.4) cho RAK3172
 (STM32WLE5) chạy bằng PV trong nhà → NEH7100 → siêu tụ 10 F. Ba chế độ lập lịch chọn lúc chạy qua UART
 (MODE 0 chu kỳ cố định, MODE 1 ngưỡng baseline, MODE 2 ENO-AP) để so sánh A/B trên cùng phần cứng.
-Bảng lệnh `ATC+` đầy đủ nằm trong [README](../README.md).
+Bảng lệnh `ATC+` đầy đủ nằm trong [README](../README.md). Hướng dẫn sử dụng: [SETUP_ABP_OTAA.md](SETUP_ABP_OTAA.md),
+[MODES.md](MODES.md), [SCENARIO_AB_TEST.md](SCENARIO_AB_TEST.md).
 
 ## Cấu trúc
 
