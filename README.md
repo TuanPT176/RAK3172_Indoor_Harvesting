@@ -29,7 +29,8 @@ Features:
 │   |   └── flow.json
 |   └──grafana/
 │       └── dashboard.json
-├── tools/test/                     # gcc unit tests (pure-C config/scheduler)
+├── tools/test/                     # gcc unit tests (config, scheduler, ENO-AP)
+├── tools/sim/                      # Python simulator (ctypes on the same C scheduler)
 ├── tools/decoder/                  # TTN payload v2 decoder
 └── RAK3172_Indoor_Harvesting.ino   # Main firmware
 └── README.md
@@ -110,7 +111,7 @@ Writes are range- and consistency-checked as a whole and apply immediately; `ATC
 
 | Command | Values (default) | Meaning |
 |---|---|---|
-| `ATC+MODE` | `2` | 0 fixed period, 1 threshold baseline, 2 ENO-AP (*not implemented yet → runs MODE 1*) |
+| `ATC+MODE` | `2` | 0 fixed period, 1 threshold baseline, 2 ENO-AP |
 | `ATC+PERIOD` | `600` | MODE 0 period, s (30–65535) |
 | `ATC+THRV` | `2800,3000,3300` | MODE 1 V thresholds crit, low, normal (mV, ascending) |
 | `ATC+THRI` | `400` | MODE 1 light/dark threshold, **0.1 µA** (400 = 40 µA) |
@@ -129,7 +130,8 @@ Writes are range- and consistency-checked as a whole and apply immediately; `ATC
 | `ATC+SAVE` | – | write config to flash |
 | `ATC+DEFAULT` | – | load defaults into RAM (then `ATC+SAVE`) |
 | `ATC+CFG` | – | print all `ATC+` values |
-| `ATC+STATUS` | – | uptime, mode/state, last V/I_h/lux/T/RH, NEH ok, NJM/joined, join backoff, window left |
+| `ATC+STATUS` | – | uptime, mode/state, last V/I_h/lux/T/RH, NEH ok, NJM/joined, join backoff, window left, P_in/P_trend/P̂_in, k_cal, E/E_target % |
+| `ATC+HIST` | `=?` / `=0` | print H[k] (µW, `-` = no data), slot, phase, k_cal / clear H[] + k_cal (RAM and flash) |
 
 ## 4. LoRaWAN (TTN, AS923-2) with native RUI3 AT
 
@@ -178,7 +180,7 @@ Confirmed/retry come from `AT+CFM` / `AT+RETY`; join tries from the stored `AT+J
 | 7–8 | I_h, uint16 | 0.1 µA |
 | 9–10 | lux, uint16 | lx |
 | 11–12 | T_next, uint16 | s |
-| 13–14 | P̂_in, uint16 | 0.1 µW (0 until ENO-AP) |
+| 13–14 | P̂_in, uint16 | 0.1 µW (forecast, computed in every mode) |
 | 15 | E_store/E_usable, uint8 | % (>100 above V_full) |
 
 TTN decoder: [tools/decoder/ttn_decoder_v2.js](tools/decoder/ttn_decoder_v2.js) (test: `node tools/decoder/test_decoder.js`).
@@ -198,12 +200,67 @@ MODE 0: send every `PERIOD`, state 15. MODE 1 (baseline threshold, current compa
 | 9 | NORMAL light | < THRV[2] | ≥ THRI | yes | THRT[1] |
 | 8 | HIGH | ≥ THRV[2] | any | yes | THRT[0] |
 
-Unit tests (gcc, e.g. MSYS2 ucrt64):
+## MODE 2: ENO-AP
+
+Pure C in [src/energy_model.c](src/energy_model.c) and [src/scheduler.c](src/scheduler.c); measurements come
+in through `SchedMeas` (V = mean of 8 ADC samples, I_h = mean of 3 NEH7100 reads, taken before TX).
+The estimators run in every mode, so H[] and the payload's P̂_in are comparable across modes.
+
+1. `E_store = 0.5·C·(V² − V_min²)` (≥ 0), `E_usable` = same at V_full.
+2. Trend: ring buffer of W samples (t, V, E_cycle spent). `P_trend = C·mean(V)·dV/dt + P_sleep + ΣE_cycle/Δt + P_leak`,
+   samples ≥ V_full − 50 mV skipped, valid with ≥ 3 samples.
+3. `P_in = k_cal·I_h·V`; NEH read error → `P_trend`. When the trend is valid, V < V_full and both > 5 µW:
+   `k_cal ← (1−λ)k_cal + λ·P_trend/(I_h·V)`, clamped [0.5, 2].
+4. Daily profile H[N]: power is integrated per slot (`slot = t_day / (86400/N)`); leaving a slot does
+   `H[k] = α·P_avg + (1−α)·H[k]` (first value assigned). Samples with V ≥ V_full may only raise H[k].
+   H[], k_cal and the slot phase are saved to flash every 6 h (no RTC: after a reset the phase resumes
+   from the last save).
+5. `P̂_in` = mean H over the next `horizon` slots (current slot `0.5·P_in + 0.5·H[k]`, empty slots → P_in).
+6. `E_night` = next run of slots with H < 2 µW (unknown = dark) × slot_s × (P_sleep + E_cycle/T_max);
+   `E_target = max(f_target·E_usable, E_night)`.
+7. `P_alloc = P̂_in + K·(E_store − E_target)/(horizon·slot_s)`, `T = E_cycle/(P_alloc − P_sleep)` (T_max if ≤ 0),
+   clamped [T_min, T_max] and [0.5·T_prev, 2·T_prev], rounded to 60 s.
+
+| State | Rule (priority top-down) | TX | Sleep |
+|---:|---|---|---|
+| 4 | V < V_crit | no | T_max |
+| 2 | no uplink for T_heartbeat | forced | T |
+| 3 | V < V_tx_min | no | T |
+| 1 | V ≥ V_full | yes | T_min |
+| 0 | otherwise | yes | T |
+
+The heartbeat is checked before V_tx_min: above V_tx_min every cycle sends anyway, so the heartbeat is only
+useful in the V_crit…V_tx_min band.
+
+## Tests and simulator
+
+Unit tests (gcc, e.g. MSYS2 ucrt64), including full cap / clipping, 14 h night, 62 h dark weekend,
+steady 500 lx, V < V_crit, slot wrap 23:30→00:00, empty H, NEH read error and k_cal convergence:
 
 ```
 cd tools/test
-gcc -std=c99 -Wall -I../../src test_config_sched.c ../../src/app_config.c ../../src/scheduler.c ../../src/energy_model.c -o t && ./t
+gcc -std=c99 -Wall -I../../src test_config_sched.c ../../src/app_config.c ../../src/scheduler.c ../../src/energy_model.c -lm -o t && ./t
+gcc -std=c99 -Wall -I../../src test_eno.c ../../src/app_config.c ../../src/scheduler.c ../../src/energy_model.c -lm -o te && ./te
 ```
+
+Simulator: runs MODE 0/1/2 on a `time_s,P_in_uW` trace through the same C code (built into
+`tools/sim/build/` with gcc on PATH). Plots need `pip install matplotlib`.
+
+```
+python tools/sim/sim.py tools/sim/traces/office_week.csv --repeat 3 --plot sim.png
+```
+
+Options: `--modes 0,1,2 --v0 3200 --vmax-hw 3800 --v-brownout 1800 --ih-scale 1.0 --cap-mF --e-cycle --p-sleep --p-leak`.
+Metrics: uplinks/day, longest gap, % time V < V_crit, % time V ≥ V_full, % time browned out, energy use
+efficiency (1 − energy wasted at full cap / harvested), ΔV/day.
+
+Example, office week (weekdays 08–18 h at 300 µW, weekends dark), 3 weeks from 3.2 V, defaults:
+
+| Mode | uplink/day | max gap | crit % | dead % | ΔV/day |
+|---:|---:|---:|---:|---:|---:|
+| 0 (600 s) | 87.8 | 56.8 h | 84.2 | 39.4 | −68.8 mV |
+| 1 | 62.4 | 30.5 h | 1.3 | 0 | −23.6 mV |
+| 2 | 60.8 | 3.0 h | 0 | 0 | −19.0 mV (→ −5.7 over 10 weeks: settles near 2.8 V) |
 
 # 🛠️ Hardware (Open Source)
 
