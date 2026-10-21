@@ -24,7 +24,7 @@ Features:
 ```id="h4b3f0"
 .
 ├── src/                            # Firmware source code
-├── docs/                           # Documentation
+├── docs/                           # Documentation (CODE_SUMMARY.md = code overview)
 │   └── node-red/
 │   |   └── flow.json
 |   └──grafana/
