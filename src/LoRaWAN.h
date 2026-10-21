@@ -6,10 +6,10 @@
 #include "sensor_manager.h"
 #include "scheduler.h"
 
-extern uint8_t minuteTimeSleep;
-extern uint32_t downlinkTimeSleep;
+#define JOIN_BACKOFF_MIN_S  30
+#define JOIN_BACKOFF_MAX_S  1800
+#define JOIN_TIMEOUT_MS     30000
 
-extern SensorManager sensor;
 extern SensorData g_sensor;
 extern uint8_t collected_data[64];
 extern uint16_t current_x10;
@@ -17,16 +17,18 @@ extern Decision d;
 
 class LoRaWAN {
 public:
-  
-  
-  void begin();
+  void begin();             // only reads/prints the AT-configured LoRaWAN settings
+  bool needsJoin();         // OTAA and not joined yet
+  bool startJoin();
+  uint32_t joinFinished();  // 0 if joined, else seconds to wait before retrying (doubles each failure)
   bool uplink_routine();
+  void processDownlink();   // apply a pending config downlink (call outside callbacks)
   static void recvCallback(SERVICE_LORA_RECEIVE_T * data);
   static void sendCallback(int32_t status);
-  void sleep(uint32_t sleeptime);
+  static void joinCallback(int32_t status);
 
-private:
-  uint32_t estimatedNextUplink = 0;
+  uint32_t join_backoff_s = JOIN_BACKOFF_MIN_S;
+  static volatile bool join_cb_done;
 };
 
 #endif
