@@ -135,10 +135,7 @@ static bool parseField(const Field *f, const char *s, AppConfig *c) {
   char *end;
   if (f->type == H8A && !strcasecmp(s, "auto")) { *a = NEH_REG03_AUTO; return true; }
   if (f->type == F32) {
-    float v = strtof(s, &end);
-    if (end == s || *end) return false;
-    *(float *)a = v;
-    return true;
+    return cfg_parse_float(s, (float *)a);
   }
   if (*s == '-') return false;
   unsigned long v = strtoul(s, &end, f->type >= H8 ? 0 : 10);  // base 0 accepts 0x..

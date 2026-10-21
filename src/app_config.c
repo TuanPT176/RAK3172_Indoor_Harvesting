@@ -46,6 +46,25 @@ uint16_t cfg_crc(const AppConfig *c) {
   return crc16_ccitt((const uint8_t *)c + skip, sizeof *c - skip);
 }
 
+// shortcut: plain decimals only (no sign/exponent), every float param is >= 0; strtof costs 3.4 KB flash
+int cfg_parse_float(const char *s, float *out) {
+  float v = 0.0f, scale = 1.0f;
+  int dot = 0, digits = 0;
+  for (; *s; s++) {
+    if (*s == '.' && !dot) {
+      dot = 1;
+    } else if (*s >= '0' && *s <= '9') {
+      digits++;
+      if (dot) { scale *= 0.1f; v += (float)(*s - '0') * scale; }
+      else v = v * 10.0f + (float)(*s - '0');
+    } else {
+      return 0;
+    }
+  }
+  *out = v;
+  return digits > 0;
+}
+
 #define IN(x, lo, hi) ((x) >= (lo) && (x) <= (hi))
 
 int cfg_valid(const AppConfig *c) {

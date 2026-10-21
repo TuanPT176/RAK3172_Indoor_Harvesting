@@ -30,6 +30,14 @@ int main(void) {
   t = c; t.fport_dl = 0; assert(!cfg_valid(&t));
   t = c; t.nehauto_x10[2] = 100; assert(!cfg_valid(&t));
 
+  // Float parser used by ATC+ (strtof replacement)
+  float f;
+  assert(cfg_parse_float("0.05", &f) && fabsf(f - 0.05f) < 1e-6f);
+  assert(cfg_parse_float("80000", &f) && f == 80000.0f);
+  assert(cfg_parse_float(".5", &f) && f == 0.5f && cfg_parse_float("1.", &f) && f == 1.0f);
+  assert(!cfg_parse_float("", &f) && !cfg_parse_float(".", &f) && !cfg_parse_float("-1", &f) &&
+         !cfg_parse_float("1e3", &f) && !cfg_parse_float("1.2.3", &f) && !cfg_parse_float("1 ", &f));
+
   // MODE 1: current threshold in 0.1 uA (400 = 40 uA)
   c.mode = 1;
   Decision d = run(&c, 2700, 1000); assert(!d.send && d.state == 13 && d.sleep_s == 3600);

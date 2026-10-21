@@ -56,6 +56,7 @@ void     cfg_defaults(AppConfig *c);
 uint16_t crc16_ccitt(const void *p, uint32_t len);
 uint16_t cfg_crc(const AppConfig *c);
 int      cfg_valid(const AppConfig *c);  // 1 if every field is in range and consistent
+int      cfg_parse_float(const char *s, float *out);  // "12", "0.05", ".5" -> 1; anything else -> 0
 
 #ifdef __cplusplus
 }
