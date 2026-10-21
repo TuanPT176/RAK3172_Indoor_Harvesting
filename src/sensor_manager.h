@@ -10,7 +10,7 @@
 #define VBAT_SETTLE_MS  1000  // PA15 node settle time after releasing the reset pull-up (RC decay)
 
 struct SensorData {
-  int16_t temp;
+  int16_t temp;   // 0.01 °C
   uint8_t humi;
   float vbat;
   float lux;

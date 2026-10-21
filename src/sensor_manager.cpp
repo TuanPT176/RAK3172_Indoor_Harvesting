@@ -35,7 +35,7 @@ SensorData SensorManager::read() {
   sensors_event_t humidity, temp;
   shtc3.getEvent(&humidity, &temp);
 
-  d.temp = temp.temperature * 10;
+  d.temp = (int16_t)lroundf(temp.temperature * 100);  // 0.01 °C
   d.humi = humidity.relative_humidity;
 
   const float ADC_REF = 2.4;        // Reference voltage

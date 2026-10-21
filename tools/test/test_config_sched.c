@@ -1,8 +1,10 @@
-// gcc -std=c99 -Wall -I../../src test_config_sched.c ../../src/app_config.c ../../src/scheduler.c -o t && ./t
+// gcc -std=c99 -Wall -I../../src test_config_sched.c ../../src/app_config.c ../../src/scheduler.c ../../src/energy_model.c -o t && ./t
 #include <assert.h>
+#include <math.h>
 #include <stdio.h>
 #include "app_config.h"
 #include "scheduler.h"
+#include "energy_model.h"
 
 static Decision run(const AppConfig *c, uint16_t v_mV, uint16_t ih_x10) {
   SchedMeas m = { 0, v_mV, ih_x10, true };
@@ -40,6 +42,10 @@ int main(void) {
   // MODE 0: fixed period, always send
   c.mode = 0;
   d = run(&c, 2000, 0); assert(d.send && d.state == 15 && d.sleep_s == 600);
+
+  // E_store = 0.5*C*(V^2 - Vmin^2): 10 F, 3.7 V, 2.6 V -> 34.65 J
+  assert(fabsf(em_store_uJ(10000, 3700, 2600) - 3.465e7f) < 1e3f);
+  assert(em_store_uJ(10000, 2500, 2600) == 0.0f);
 
   puts("test_config_sched: OK");
   return 0;

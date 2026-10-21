@@ -1,5 +1,6 @@
 #include "LoRaWAN.h"
 #include "config_cli.h"
+#include "energy_model.h"
 
 extern bool tx_done;
 
@@ -88,27 +89,30 @@ uint32_t LoRaWAN::joinFinished() {
   return wait;
 }
 
+static void put16(uint8_t *p, uint16_t v) {
+  p[0] = v >> 8;
+  p[1] = v & 0xFF;
+}
+
 bool  LoRaWAN::uplink_routine(){
-  /** Payload of Uplink */
-  uint8_t data_len = 0;
-  collected_data[data_len++] = (uint8_t)g_sensor.temp >> 8;
-  collected_data[data_len++] = (uint8_t)(g_sensor.temp / 10) & 0xFF;
-  
-  collected_data[data_len++] = (uint8_t)g_sensor.humi & 0xFF;
+  /** Payload v2, 16 bytes big-endian (decoder: tools/decoder/ttn_decoder_v2.js) */
+  const uint8_t data_len = 16;
+  uint8_t *p = collected_data;
+  uint16_t v_mV = (uint16_t)(g_sensor.vbat * 1000.0f + 0.5f);
+  const uint16_t *vl = g_cfg.vlim_mV;
+  float e_pct = 100.0f * em_store_uJ(g_cfg.cap_mF, v_mV, vl[VLIM_MIN]) /
+                em_store_uJ(g_cfg.cap_mF, vl[VLIM_FULL], vl[VLIM_MIN]);
 
-  uint16_t v_encoded = (uint16_t)(g_sensor.vbat * 1000.0 + 0.5);
-  collected_data[data_len++] = (v_encoded >> 8) & 0xFF;
-  collected_data[data_len++] = v_encoded & 0xFF;
-
-  collected_data[data_len++] = (current_x10 >> 8) & 0xFF;
-  collected_data[data_len++] = current_x10 & 0xFF;
-
-  collected_data[data_len++] = (uint8_t)d.state & 0xFF;
-
-  uint16_t lux_encoded = (uint16_t)(g_sensor.lux + 0.5);
-  collected_data[data_len++] = (lux_encoded >> 8) & 0xFF;
-  collected_data[data_len++] = lux_encoded & 0xFF;
-
+  p[0] = 2;
+  p[1] = (uint8_t)((g_cfg.mode << 4) | (d.state & 0x0F));
+  put16(p + 2, (uint16_t)g_sensor.temp);                         // int16, 0.01 °C
+  p[4] = g_sensor.humi;                                          // %
+  put16(p + 5, v_mV);                                            // mV
+  put16(p + 7, current_x10);                                     // 0.1 uA
+  put16(p + 9, (uint16_t)min(g_sensor.lux + 0.5f, 65535.0f));    // lux
+  put16(p + 11, (uint16_t)min(d.sleep_s, (uint32_t)65535));      // T_next, s
+  put16(p + 13, 0);  // P_in estimate, 0.1 uW: filled by ENO-AP (MODE 2)
+  p[15] = (uint8_t)min(e_pct, 255.0f);                           // E_store/E_usable, % (>100 above V_full)
 
   Serial.println("Data Packet:");
   for (int i = 0; i < data_len; i++)
