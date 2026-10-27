@@ -1,4 +1,7 @@
 #include "sensor_manager.h"
+#include "udrv_adc.h"
+
+#define VREFINT_CAL_RAW (*(const uint16_t *)0x1FFF75AAUL)  // STM32WL factory VREFINT_CAL
 
 static float a = 6.35;
 static float b = 50;
@@ -38,7 +41,6 @@ SensorData SensorManager::read() {
   d.temp = (int16_t)lroundf(temp.temperature * 100);  // 0.01 °C
   d.humi = humidity.relative_humidity;
 
-  const float ADC_REF = 2.4;        // Reference voltage
   const float ADC_MAX = 4095.0;     // 12-bit ADC
   const float VOLTAGE_DIVIDER = 3.0;
 
@@ -48,17 +50,25 @@ SensorData SensorManager::read() {
     delay(VBAT_SETTLE_MS - since_release);
   }
 
-  uint32_t adc_sum = 0;
-  for (int i = 0; i < 8; i++) adc_sum += analogRead(VBAT_PIN);
+  uint32_t adc_sum = 0, vref_sum = 0;
+  for (int i = 0; i < 8; i++) {
+    adc_sum += analogRead(VBAT_PIN);
+    vref_sum += analogRead(UDRV_ADC_CHANNEL_VREFINT);
+  }
   float adc_value = adc_sum / 8.0f;
+  // STM32WL ADC is ratiometric to VDDA and RUI3's analogReference() is a no-op:
+  // VDDA = 3.3 V * VREFINT_CAL / VREFINT_raw (factory value, 12-bit at 3.3 V)
+  float vdda = vref_sum ? 3.3f * VREFINT_CAL_RAW / (vref_sum / 8.0f) : 3.3f;
 
-  // Calculate battery voltage: V = (ADC_raw/4095) * Vref * divider_ratio
-  float voltage = (adc_value / ADC_MAX) * ADC_REF * VOLTAGE_DIVIDER;
+  // Calculate battery voltage: V = (ADC_raw/4095) * VDDA * divider_ratio
+  float voltage = (adc_value / ADC_MAX) * vdda * VOLTAGE_DIVIDER;
   
   Serial.print("VBAT_PIN: ");
   Serial.print(VBAT_PIN);
   Serial.print(" - ADC: ");
   Serial.print(adc_value);
+  Serial.print(" - VDDA: ");
+  Serial.print(vdda, 3);
   Serial.print(" - SupCap: ");
   Serial.print(voltage, 3);
   Serial.print("V - ");
