@@ -94,7 +94,9 @@ void StateMachine::handleStateCollectDecide() {
   Serial.print("[SM] Sensor - Vbat: ");
   Serial.print(last_sensor.vbat, 3);
   Serial.print("V, Current: ");
-  Serial.println(last_current_x10);
+  Serial.print(last_current_x10);
+  // Raw NEH7100 regs from the last read: 0x08 flags (b4 OVP, b3 LVD, b2 SDF, b1 OCF, b0 Chip_OK), 0x09 I_RANGE, 0x0A I_MEASURE
+  Serial.printf(", NEH 08/09/0A: %02X/%02X/%02X\r\n", pmic_ptr->reg[0x08], pmic_ptr->reg[0x09], pmic_ptr->reg[0x0A]);
   Serial.flush();
   
   // ============ ĐƯA RA QUYẾT ĐỊNH ============

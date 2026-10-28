@@ -1,10 +1,9 @@
 #include "sensor_manager.h"
 #include "udrv_adc.h"
+#include "app_config.h"
+#include "ltr303_lux.h"
 
 #define VREFINT_CAL_RAW (*(const uint16_t *)0x1FFF75AAUL)  // STM32WL factory VREFINT_CAL
-
-static float a = 6.35;
-static float b = 50;
 
 // PA15 comes out of reset as JTDI with the internal pull-up enabled, which
 // holds the VBAT divider node at VDD (raw ~3945). analogRead() switches the
@@ -27,9 +26,11 @@ void SensorManager::begin() {
   } else {
     Serial.println("LTR303 OK");
 
-    ltr.setGain(LTR3XX_GAIN_48);
+    // Gain 4: 0.25..16k lux. Gain 48 tops out near 1.3k lux and flagged noon samples invalid (sent as 0).
+    // Must match LTR_GAIN / LTR_INT_100MS in sensor_manager.h
+    ltr.setGain(LTR3XX_GAIN_4);
     ltr.setIntegrationTime(LTR3XX_INTEGTIME_100);
-    ltr.setMeasurementRate(LTR3XX_MEASRATE_200);
+    ltr.setMeasurementRate(LTR3XX_MEASRATE_100);  // first sample ~110 ms after enable
   }
 }
 
@@ -73,25 +74,41 @@ SensorData SensorManager::read() {
   Serial.print(voltage, 3);
   Serial.print("V - ");
   d.vbat = voltage;
-  d.lux = 0;
+  d.lux = readLux();
+  return d;
+}
+
+// Waits for a fresh LTR303 sample (sensor enabled), prints it, returns lux_k * datasheet lux (0 if none/invalid)
+float SensorManager::readLux() {
   // LTR303: first sample is ready ~wake-up + integration time after enable
   uint32_t t0 = millis();
   while (!ltr.newDataAvailable() && millis() - t0 < LTR_WAIT_MS) {
     delay(5);
   }
-  if (ltr.newDataAvailable()) {
-    uint16_t ch0, ch1;
-
-    if (ltr.readBothChannels(ch0, ch1)) {
-      float lux_raw = getLux(ch0, ch1);
-      // float lux_cal = calibrateLux(lux_raw);
-      d.lux = lux_raw;
-
-      Serial.print("Lux: ");
-      Serial.println(lux_raw);
-    }
+  if (!ltr.newDataAvailable()) {
+    Serial.println("Lux: no sample");
+    return 0;
   }
-  return d;
+  uint16_t ch0, ch1;
+  bool valid = ltr.readBothChannels(ch0, ch1);  // invalid flag: e.g. channels saturated at this gain
+  float lux_ds = ltr303_lux(ch0, ch1, LTR_GAIN, LTR_INT_100MS);
+  float lux = g_cfg.lux_k * lux_ds;
+  Serial.printf("Lux: %.1f (ds %.1f, ch0 %u, ch1 %u%s)\r\n", lux, lux_ds, ch0, ch1, valid ? "" : ", INVALID");
+  return valid ? lux : 0;
+}
+
+// ATC+LUX: one reading on demand, for calibration against a reference lux meter
+float SensorManager::luxNow() {
+  ltrOn();
+  float lux = readLux();
+  ltr.enable(false);
+  return lux;
+}
+
+void SensorManager::ltrOn() {
+  ltr.enable(true);
+  uint16_t ch0, ch1;
+  ltr.readBothChannels(ch0, ch1);  // drop a sample left from before standby so readLux() waits for a fresh one
 }
 
 void SensorManager::SensorSleep() {
@@ -111,19 +128,9 @@ void SensorManager::SensorWake() {
   Wire.write(0x17);
   Wire.endTransmission();
   delay(1);  // SHTC3 wake-up: 240 us max
-  ltr.enable(true);  // read() waits for the first LTR303 sample
+  ltrOn();  // read() waits for the first LTR303 sample
 
   Serial.println("Sensors → Wake");
 }
 
-float SensorManager::getLux(uint16_t ch0, uint16_t ch1) {
-  float lux = 0.07f * ch0 - 0.02f * ch1;
-  if (lux < 0) lux = 0;
-  return lux;
-}
-
-float SensorManager::calibrateLux(float lux_raw) {
-  float lux = a * lux_raw + b;
-  return max(0.0f, lux);
-}
 

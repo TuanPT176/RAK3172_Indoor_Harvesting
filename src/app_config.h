@@ -10,7 +10,7 @@
 extern "C" {
 #endif
 
-#define APP_CFG_VERSION  1
+#define APP_CFG_VERSION  2   // 2: + lux_k (older flash config falls back to defaults)
 #define NEH_REG03_AUTO   0xFF   // REG03 driven by NEHAUTO thresholds
 #define CFG_MAX_SLOTS    96
 #define CFG_MAX_EIN_W    32
@@ -45,6 +45,7 @@ typedef struct {
   uint8_t  fport_up;
   uint8_t  fport_dl;
   uint16_t nehauto_x10[3]; // REG03 auto thresholds, 0.1 uA
+  float    lux_k;          // lux = lux_k * LTR303 datasheet lux (enclosure/window factor, ATC+LUXCAL)
 } AppConfig;
 
 enum { VLIM_MIN, VLIM_TX_MIN, VLIM_CRIT, VLIM_FULL };

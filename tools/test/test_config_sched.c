@@ -5,6 +5,7 @@
 #include "app_config.h"
 #include "scheduler.h"
 #include "energy_model.h"
+#include "ltr303_lux.h"
 
 static Decision run(const AppConfig *c, uint16_t v_mV, uint16_t ih_x10) {
   SchedMeas m = { 0, v_mV, ih_x10, true };
@@ -29,6 +30,16 @@ int main(void) {
   t = c; t.tlim_s[TLIM_MIN] = 4000; assert(!cfg_valid(&t));         // T_min > T_max
   t = c; t.fport_dl = 0; assert(!cfg_valid(&t));
   t = c; t.nehauto_x10[2] = 100; assert(!cfg_valid(&t));
+
+  t = c; t.lux_k = 0.0f; assert(!cfg_valid(&t));
+  t = c; t.lux_k = 101.0f; assert(!cfg_valid(&t));
+
+  // LTR303 datasheet lux: three IR-ratio bands, / gain / (integration / 100 ms), 0 when IR dominates
+  assert(ltr303_lux(0, 0, 4, 1) == 0.0f);
+  assert(fabsf(ltr303_lux(1000, 200, 4, 1) - (1.7743f * 1000 + 1.1059f * 200) / 4) < 0.01f);  // ratio 0.17
+  assert(fabsf(ltr303_lux(1000, 1000, 1, 1) - (4.2785f - 1.9548f) * 1000) < 0.1f);            // ratio 0.50
+  assert(fabsf(ltr303_lux(300, 700, 1, 2) - (0.5926f * 300 + 0.1185f * 700) / 2) < 0.01f);    // ratio 0.70
+  assert(ltr303_lux(100, 900, 1, 1) == 0.0f);                                                  // ratio 0.90
 
   // Float parser used by ATC+ (strtof replacement)
   float f;

@@ -13,6 +13,7 @@ extern Decision d;
 extern uint16_t current_x10;
 extern bool g_neh_ok;
 extern LoRaWAN lora;
+extern SensorManager sensor;
 extern SchedCtx g_sched;
 
 struct HistStore {
@@ -100,6 +101,7 @@ static const Param PARAMS[] = {
   {"FPORT",   "uplink,downlink port", 2, {FLD(U8, fport_up), FLD(U8, fport_dl)}},
   {"DEBUG",   "1: force 30 s sleep", 1, {FLD(U8, debug)}},
   {"LOGRATE", "LOG line every n cycles, 0 off", 1, {FLD(U16, lograte)}},
+  {"LUXCAL",  "lux = k * LTR303 datasheet lux", 1, {FLD(F32, lux_k)}},
 };
 static const int N_PARAMS = sizeof PARAMS / sizeof PARAMS[0];
 
@@ -228,6 +230,13 @@ static int atHist(SERIAL_PORT port, char *cmd, stParam *param) {
   return histSave(uptimeS()) ? AT_OK : AT_ERROR;
 }
 
+// ATC+LUX=? one LTR303 reading now (prints ds = uncalibrated datasheet lux), for ATC+LUXCAL against a lux meter
+static int atLux(SERIAL_PORT port, char *cmd, stParam *param) {
+  g_awake_until_ms = millis() + CFG_WINDOW_MS;
+  sensor.luxNow();
+  return AT_OK;
+}
+
 static bool parseNum(const char *s, unsigned max, unsigned *v) {
   if (!*s || strlen(s) > 2) return false;
   for (const char *c = s; *c; c++) if (!isdigit((unsigned char)*c)) return false;
@@ -307,5 +316,6 @@ void cliRegister() {
   api.system.atMode.add((char *)"CFG", (char *)"print all config", (char *)"CFG", atAction);
   api.system.atMode.add((char *)"STATUS", (char *)"print runtime status", (char *)"STATUS", atAction);
   api.system.atMode.add((char *)"HIST", (char *)"=? print H[] uW, =0 clear H[] and k_cal", (char *)"HIST", atHist);
+  api.system.atMode.add((char *)"LUX", (char *)"=? one LTR303 reading (ds = uncalibrated lux)", (char *)"LUX", atLux);
   api.system.atMode.add((char *)"TIME", (char *)"=hh:mm set time of day for H[] slots, =? read", (char *)"TIME", atTime);
 }

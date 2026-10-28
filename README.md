@@ -131,12 +131,28 @@ Writes are range- and consistency-checked as a whole and apply immediately; `ATC
 | `ATC+FPORT` | `2,10` | uplink port, config-downlink port |
 | `ATC+DEBUG` | `0` | 1 = force 30 s sleep |
 | `ATC+LOGRATE` | `0` | print `LOG,uptime_s,mode,state,send,V_mV,Ih_x10,lux,T_next_s` every n cycles (0 off) |
+| `ATC+LUXCAL` | `1.0` | lux = k × LTR303 datasheet lux (enclosure/window factor, 0 < k ≤ 100) |
+| `ATC+LUX` | `=?` | one LTR303 reading now: `Lux: <k·ds> (ds <datasheet lux>, ch0, ch1[, INVALID])` |
 | `ATC+SAVE` | – | write config to flash |
 | `ATC+DEFAULT` | – | load defaults into RAM (then `ATC+SAVE`) |
 | `ATC+CFG` | – | print all `ATC+` values |
 | `ATC+STATUS` | – | uptime, mode/state, last V/I_h/lux/T/RH, NEH ok, NJM/joined, join backoff, window left, P_in/P_trend/P̂_in, k_cal, E/E_target % |
 | `ATC+TIME` | `=hh:mm` / `=?` | set/read the time of day used for H[] slots (learned H[] rotates along, saved to flash) |
 | `ATC+HIST` | `=?` / `=0` | print H[k] (µW, `-` = no data), slot, phase, k_cal / clear H[] + k_cal (RAM and flash) |
+
+### LTR303 lux calibration
+
+The enclosure window attenuates light, so each node gets one factor `k` (lux = k × datasheet lux, gain 4,
+up to ~16 klux). Config version 2 adds `k`: after flashing this firmware the stored config falls back to
+defaults, so dump `ATC+CFG=?` first and re-send it.
+
+1. Put a reference lux meter next to the sensor window, same direction.
+2. At 4–6 light levels (e.g. 50, 200, 500, 1000, 3000 lux, avoid flicker / moving shadows), send `ATC+LUX=?`
+   (send `AT` first, the first byte after UART wake can be lost) and note the `ds` value with the meter reading.
+3. Write `ds,ref` rows to a CSV and run `python tools/calib/fit_lux.py points.csv`.
+4. Send the printed `ATC+LUXCAL=k` and `ATC+SAVE`; check with `ATC+LUX=?` (first number ≈ meter).
+
+If a reading shows `INVALID`, the channels saturated: use less light (or a lower gain in `sensor_manager`).
 
 ## 4. LoRaWAN (TTN, AS923-2) with native RUI3 AT
 

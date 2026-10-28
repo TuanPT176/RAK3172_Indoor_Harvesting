@@ -7,6 +7,8 @@
 #include "config.h"
 
 #define LTR_WAIT_MS     250   // Max wait for first LTR303 sample after enable (~10 ms wake-up + 100 ms integration)
+#define LTR_GAIN        4.0f  // must match setGain() in begin()
+#define LTR_INT_100MS   1.0f  // integration 100 ms, must match setIntegrationTime()
 #define VBAT_SETTLE_MS  1000  // PA15 node settle time after releasing the reset pull-up (RC decay)
 
 struct SensorData {
@@ -23,14 +25,15 @@ public:
   SensorData read();
   void SensorWake();
   void SensorSleep();
+  float luxNow();   // enable LTR303, one reading, back to standby (ATC+LUX)
 
 private:
   Adafruit_SHTC3 shtc3;
   Adafruit_LTR303 ltr;
   uint32_t vbat_release_ms = 0;
 
-  float getLux(uint16_t ch0, uint16_t ch1);
-  float calibrateLux(float lux_raw);
+  float readLux();
+  void ltrOn();
 };
 
 #endif

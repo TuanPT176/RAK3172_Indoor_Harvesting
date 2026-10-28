@@ -26,6 +26,7 @@ void cfg_defaults(AppConfig *c) {
   c->nehauto_en = 1;
   c->nehauto_x10[0] = 200; c->nehauto_x10[1] = 1000; c->nehauto_x10[2] = 2500;
   c->fport_up = 2; c->fport_dl = 10;
+  c->lux_k = 1.0f;
   c->debug = 0;
   c->lograte = 0;
   c->crc16 = cfg_crc(c);
@@ -94,5 +95,6 @@ int cfg_valid(const AppConfig *c) {
   if (c->neh_write > 1 || c->nehauto_en > 1) return 0;
   if (c->nehauto_x10[0] >= c->nehauto_x10[1] || c->nehauto_x10[1] >= c->nehauto_x10[2]) return 0;
   if (!IN(c->fport_up, 1, 223) || !IN(c->fport_dl, 1, 223)) return 0;
+  if (!(c->lux_k > 0.0f && c->lux_k <= 100.0f)) return 0;
   return 1;
 }
