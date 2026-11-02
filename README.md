@@ -114,6 +114,9 @@ ADR/DR/TXP when a config downlink asks for them, and raises DR to 3 when it find
 
 ### Application commands (`ATC+`)
 
+Full reference in the RUI3 manual style (help/read/write forms, ranges, return codes, real outputs, downlink
+encoding): [docs/AT_COMMAND_MANUAL.md](docs/AT_COMMAND_MANUAL.md).
+
 Read: `ATC+X=?` · write: `ATC+X=a,b,...` (`:` also accepted) → `OK` / `AT_PARAM_ERROR`.
 Writes are range- and consistency-checked as a whole and apply immediately; `ATC+SAVE` persists them
 (flash, CRC-16 + version; bad CRC/version → defaults).
