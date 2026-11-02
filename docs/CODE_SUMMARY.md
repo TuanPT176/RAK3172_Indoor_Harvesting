@@ -1,6 +1,6 @@
 # Tóm tắt code — RAK3172 Indoor Harvesting
 
-Cập nhật: 2026-11-02 (downlink cấu hình nhận thêm `ADR`/`DR`/`TXP` và trả lời `OK`/`ERR`, tự nâng DR < 3, chưa commit; `tools/provision/` đã chạy thật với `harves-1`). Firmware Arduino (RAKwireless RUI3 BSP 4.2.4) cho RAK3172
+Cập nhật: 2026-11-02, commit `99842ac` trên nhánh `downlink-config` (downlink cấu hình nhận thêm `ADR`/`DR`/`TXP` và trả lời `OK`/`ERR`, tự nâng DR < 3; đã chạy thật trên harves-2; `tools/provision/` đã chạy thật với harves-1 và harves-2). Firmware Arduino (RAKwireless RUI3 BSP 4.2.4) cho RAK3172
 (STM32WLE5) chạy bằng PV trong nhà → NEH7100 → siêu tụ 10 F. Ba chế độ lập lịch chọn lúc chạy qua UART
 (MODE 0 chu kỳ cố định, MODE 1 ngưỡng baseline, MODE 2 ENO-AP) để so sánh A/B trên cùng phần cứng.
 Bảng lệnh `ATC+` đầy đủ nằm trong [README](../README.md). Hướng dẫn sử dụng: [SETUP_ABP_OTAA.md](SETUP_ABP_OTAA.md),
