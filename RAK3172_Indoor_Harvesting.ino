@@ -25,6 +25,7 @@ void setup() {
   Serial.begin(115200, RAK_AT_MODE);
   sensor.releaseVbatPin();  // first: drop PA15 reset pull-up so the divider can settle
   Serial.println("=========RESET=========");
+  Serial.println("FW build " __DATE__ " " __TIME__);  // tells which image is on the board after a flash
   cfgLoad();
   cliRegister();
   scheduler_init(&g_sched, &g_cfg);

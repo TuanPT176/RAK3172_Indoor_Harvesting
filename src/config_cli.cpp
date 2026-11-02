@@ -291,7 +291,21 @@ static int atAction(SERIAL_PORT port, char *cmd, stParam *param) {
   return runAction(cmd + 4);
 }
 
-void cfgApplyText(char *txt) {
+// LoRaWAN radio settings by downlink; RUI3 writes them to its own flash at once, so they need no SAVE.
+// RX1DL is left out on purpose: a node whose RX1 no longer matches the server misses every downlink.
+static int setRadio(const char *name, const char *val) {
+  char *end;
+  unsigned long v = strtoul(val, &end, 10);
+  bool ok = end != val && !*end;
+  if (!strcasecmp(name, "ADR")) ok = ok && v <= 1 && api.lorawan.adr.set(v);
+  else if (!strcasecmp(name, "DR")) ok = ok && v >= LW_MIN_DR && v <= 5 && api.lorawan.dr.set(v);
+  else if (!strcasecmp(name, "TXP")) ok = ok && v <= 7 && api.lorawan.txp.set(v);
+  else return AT_ERROR;
+  return ok ? AT_OK : AT_PARAM_ERROR;
+}
+
+const char *cfgApplyText(char *txt) {
+  const char *bad = NULL;
   char *save;
   for (char *item = strtok_r(txt, ";\r\n", &save); item; item = strtok_r(NULL, ";\r\n", &save)) {
     if (!strncasecmp(item, "ATC+", 4)) item += 4;
@@ -300,12 +314,14 @@ void cfgApplyText(char *txt) {
     if (eq) {
       *eq = 0;
       const Param *p = findParam(item);
-      r = p ? setParam(p, eq + 1) : AT_ERROR;
+      r = p ? setParam(p, eq + 1) : setRadio(item, eq + 1);
     } else {
       r = runAction(item);
     }
     Serial.printf("[DL] %s -> %s\r\n", item, r == AT_OK ? "OK" : "ERROR");
+    if (r != AT_OK && !bad) bad = item;
   }
+  return bad;
 }
 
 void cliRegister() {

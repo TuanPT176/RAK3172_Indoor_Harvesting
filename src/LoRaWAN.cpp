@@ -7,6 +7,7 @@ extern SchedCtx g_sched;
 volatile bool LoRaWAN::join_cb_done = false;
 static char dl_buf[256];
 static volatile bool dl_pending = false;
+static char ack_buf[24];
 
 void LoRaWAN::recvCallback(SERVICE_LORA_RECEIVE_T * data)
 {
@@ -28,8 +29,17 @@ void LoRaWAN::recvCallback(SERVICE_LORA_RECEIVE_T * data)
 void LoRaWAN::processDownlink() {
   if (!dl_pending) return;
   Serial.printf("[DL] config: %s\r\n", dl_buf);
-  cfgApplyText(dl_buf);
+  const char *bad = cfgApplyText(dl_buf);
+  if (bad) snprintf(ack_buf, sizeof ack_buf, "ERR %s", bad);
+  else strcpy(ack_buf, "OK");
+  ack_pending = true;
   dl_pending = false;
+}
+
+bool LoRaWAN::sendAck() {
+  ack_pending = false;
+  Serial.printf("[DL] ack: %s\r\n", ack_buf);
+  return api.lorawan.send(strlen(ack_buf), (uint8_t *)ack_buf, g_cfg.fport_dl);
 }
 
 void LoRaWAN::sendCallback(int32_t status)
@@ -118,6 +128,11 @@ bool  LoRaWAN::uplink_routine(){
     Serial.printf("0x%02X ", collected_data[i]);
   }
   Serial.println("");
+
+  // RUI3 sends an empty frame when the payload does not fit the DR, so ADR backoff to DR2 would stop data silently
+  uint8_t dr = api.lorawan.dr.get();
+  if (dr < LW_MIN_DR && api.lorawan.dr.set(LW_MIN_DR))
+    Serial.printf("[LW] DR%u cannot carry %u B, DR%u set\r\n", dr, data_len, LW_MIN_DR);
 
   /** Send the data package; confirm/retry come from AT+CFM / AT+RETY */
   if (api.lorawan.send(data_len, (uint8_t *)&collected_data, g_cfg.fport_up))

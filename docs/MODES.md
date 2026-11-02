@@ -73,9 +73,9 @@ ATC+MODE=2
 ATC+CAP=10000
 ATC+VLIM=2600,2800,2700,3700
 ATC+TLIM=600,3600,10800
-ATC+ALG=0.5,48,24,0.5,1.0
+ATC+ALG=0.5,48,24,0.7,1.0
 ATC+EIN=6,0.05,1.0
-ATC+LOAD=80000,30,5
+ATC+LOAD=175000,30,5
 ATC+TIME=hh:mm
 ATC+SAVE
 ```
@@ -110,8 +110,22 @@ Theo dõi MODE 2:
 - `ATC+TIME=hh:mm`: đặt sau mỗi lần reset, vì board không có RTC và H[] chạy theo giờ trong ngày.
 - `ATC+HIST=0`: xoá H[] và k_cal, ví dụ khi chuyển node sang chỗ có ánh sáng khác.
 
-## Đổi MODE từ xa (downlink)
+## Cấu hình từ xa (downlink)
 
-FPort `10`, payload ASCII, ví dụ `MODE=2;SAVE` = hex `4D4F44453D323B53415645`. Node là Class A nên chỉ nhận
-được sau uplink kế tiếp; khi đang ở state 4 hay 13, node không gửi nên cũng không nhận. `TIME` và `HIST` chỉ
-dùng được qua UART.
+Gửi downlink trên FPort `10` (`ATC+FPORT`), payload ASCII, các mục cách nhau bằng `;`, ví dụ `MODE=2;SAVE`
+= hex `4D4F44453D323B53415645`.
+
+- Nhận mọi tham số `ATC+` trong bảng trên và các lệnh `SAVE`, `DEFAULT`. `TIME`, `HIST`, `LUX` chỉ dùng được qua UART.
+- Thông số radio: `ADR=0|1`, `DR=3..5`, `TXP=0..7`, ví dụ `ADR=0;DR=5`. RUI3 lưu chúng ngay, không cần `SAVE`.
+  `DR` dưới 3 bị từ chối vì DR2 chỉ chở 11 byte, còn payload là 16 byte. `RX1DL` cố ý không nhận qua downlink:
+  đổi RX1 từ xa làm node lệch với server và không nghe được downlink nào nữa.
+- Tham số `ATC+` chỉ được giữ qua reset nếu có `SAVE` (trong cùng downlink hoặc một downlink sau).
+- Ngay sau khi áp dụng, node gửi một uplink trả lời trên FPort `10`: `OK` (hex `4F4B`), hoặc `ERR <mục>` cho mục
+  lỗi đầu tiên. Decoder v2 báo lỗi cho gói này nên Node-RED bỏ qua, InfluxDB không bị ghi sai; đọc nội dung
+  dạng ASCII trên TTN hoặc ChirpStack.
+- Node là Class A: downlink chỉ đến sau uplink kế tiếp và được áp dụng ngay khi nhận. Nếu server còn lệnh MAC
+  phải gửi trước (ví dụ phiên mới trên ChirpStack), RUI3 tự gửi thêm vài uplink rỗng để lấy hết; downlink đến theo
+  đường này vẫn được áp dụng ngay, nhưng câu trả lời đi sau gói data của chu kỳ sau. Khi ở state 4 hay 13, node
+  không gửi nên cũng không nhận.
+- Giữ downlink ngắn: server gửi ở RX1 cùng DR với uplink, và DR thấp chở rất ít byte (DR2 chỉ 11 byte khi bật
+  dwell time).

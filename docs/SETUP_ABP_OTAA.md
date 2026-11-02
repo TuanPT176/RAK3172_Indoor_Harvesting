@@ -51,13 +51,19 @@ Chu kỳ đầu (sau 60 s): gửi luôn, không cần join
    AT+DR=5
    AT+TXP=0
    AT+CFM=0
+   AT+RX1DL=5
    ATZ
    ```
+   `AT+RX1DL` phải bằng RX1 delay của server: profile `Harvest_v2` trên ChirpStack là 5 s; trên TTN đặt Rx1 delay = 5
+   trong Advanced MAC settings. Lệch nhau thì node không nhận được downlink nào, ADR tụt DR dần và data dừng
+   (sự cố harves-1 ngày 2026-10-30).
 3. **Kiểm tra log khởi động:**
    ```
+   FW build <ngày giờ build>
    NJM=ABP band=9 DR=5 ADR=1 TXP=0 class=0
    Device Address is 260B7547
    ```
+   Kiểm tra thêm `AT+RX1DL=?` (phải ra `5`).
 4. **Thử gửi:** đặt `ATC+MODE=0`, `ATC+PERIOD=60` rồi chờ `Successfully sent` + `+EVT:TX_DONE`. Trên TTN Live data
    phải thấy `decoded_payload`. Xong thì trả lại MODE (xem [MODES.md](MODES.md)).
 
@@ -126,3 +132,4 @@ Gõ lại `AT+NJM` cùng bộ key tương ứng, rồi `ATZ`. Cấu hình `ATC+`
 | Log in `Sending failed` | Chưa join (OTAA) hoặc NWM ≠ 1 | `AT+NWM=1`, kiểm tra `AT+NJS=?` |
 | TTN không thấy gói | Sai frequency plan / band, sai key | `AT+BAND=9`, so key với TTN |
 | Node không bao giờ gửi | Vcap thấp: state 4/3 (MODE 2) hoặc 13 (MODE 1) | `ATC+STATUS=?`, nạp tụ; thử nhanh với `ATC+MODE=0` |
+| Downlink không có tác dụng, SF tăng dần, uplink thiếu `f_port` | RX1 delay của node khác server | So `AT+RX1DL=?` với server; log có `[LW] DR2 cannot carry 16 B` là đã tụt DR |

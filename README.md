@@ -98,14 +98,19 @@ Step-by-step guides: [docs/SETUP_ABP_OTAA.md](docs/SETUP_ABP_OTAA.md) (first set
 (worked example: office node, 7 days MODE 1 vs 7 days MODE 2).
 
 Everything is configured over the RUI3 AT console (115200 8N1). The firmware **never writes
-LoRaWAN keys or radio parameters**: they are stored by RUI3 itself through its native AT commands.
+LoRaWAN keys or RX delays**: they are stored by RUI3 itself through its native AT commands. It only writes
+ADR/DR/TXP when a config downlink asks for them, and raises DR to 3 when it finds a DR too small for the
+16-byte payload (AS923 dwell time: DR2 carries 11 B).
 
 **When can I type commands?**
 - For **60 s after reset** the node stays awake (config window). Any `ATC+` command restarts the 60 s.
 - While sleeping, UART RX does wake `sleep.all()` (RUI3 `HAL_UARTEx_WakeupCallback`), but the first
   character can be lost: send an empty line / `AT` first, then the command. The node re-sleeps for
   the rest of its period, so the schedule is not shifted.
-- Remotely: downlink on `FPORT` downlink port (default 10), ASCII, e.g. `MODE=1;PERIOD=900;SAVE`.
+- Remotely: downlink on `FPORT` downlink port (default 10), ASCII, e.g. `MODE=1;PERIOD=900;SAVE` or
+  `ADR=0;DR=5`. It takes any `ATC+` parameter plus `SAVE`/`DEFAULT`, and radio items `ADR=0|1`, `DR=3..5`,
+  `TXP=0..7` (stored by RUI3 at once). The node answers right away on the same port with `OK` or
+  `ERR <item>`. Details in [docs/MODES.md](docs/MODES.md).
 
 ### Application commands (`ATC+`)
 
@@ -123,9 +128,9 @@ Writes are range- and consistency-checked as a whole and apply immediately; `ATC
 | `ATC+CAP` | `10000` | supercap, mF |
 | `ATC+VLIM` | `2600,2800,2700,3700` | V_min, V_tx_min, V_crit, V_full (mV, V_min < V_crit ≤ V_tx_min < V_full) |
 | `ATC+TLIM` | `600,3600,10800` | T_min, T_max, T_heartbeat (s) |
-| `ATC+ALG` | `0.5,48,24,0.5,1.0` | α, N slots (≤96, divides 86400), horizon (≤N), f_target, K |
+| `ATC+ALG` | `0.5,48,24,0.7,1.0` | α, N slots (≤96, divides 86400), horizon (≤N), f_target, K |
 | `ATC+EIN` | `6,0.05,1.0` | W (3–32), λ, k_cal (0.5–2) |
-| `ATC+LOAD` | `80000,30,5` | E_cycle µJ, P_sleep µW, P_leak µW |
+| `ATC+LOAD` | `175000,30,5` | E_cycle µJ, P_sleep µW, P_leak µW |
 | `ATC+NEH` | `0x48,0x67,auto,0x20,0x06` | REG00, REG01, REG03 (`auto` = NEHAUTO), REG04, REG05. `ATC+NEH=0`: no I2C writes, current read only |
 | `ATC+NEHAUTO` | `1,200,1000,2500` | REG03 auto enable, thresholds 0.1 µA (night/weak/medium/strong) |
 | `ATC+FPORT` | `2,10` | uplink port, config-downlink port |
@@ -170,8 +175,13 @@ AT+ADR=1
 AT+DR=5
 AT+TXP=0
 AT+CFM=0
+AT+RX1DL=5
 ATZ
 ```
+
+`AT+RX1DL` must equal the network server's RX1 delay (ChirpStack profile `Harvest_v2`: 5 s; on TTN set
+Rx1 delay 5 in Advanced MAC settings). If they differ the node misses every downlink, ADR backs off,
+and data stops.
 
 OTAA (the firmware joins by itself when a send is due; failed joins back off 30 s → 60 → … → 30 min):
 

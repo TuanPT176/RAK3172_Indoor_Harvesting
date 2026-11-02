@@ -168,6 +168,7 @@ void StateMachine::handleStateTransmit() {
       Serial.println("[SM] TX failed, going to sleep");
       Serial.flush();
       tx_start_time = 0;
+      lora_ptr->processDownlink();  // a config downlink must not wait for a working uplink
       transitionTo(STATE_SLEEP);
       return;
     }
@@ -214,6 +215,11 @@ void StateMachine::handleStateTransmit() {
     tx_done = false;
     tx_start_time = 0;
     lora_ptr->processDownlink();
+    // Answer a config downlink at once on the config port, then wait here for that TX as well
+    if (lora_ptr->ack_pending && lora_ptr->sendAck()) {
+      tx_start_time = millis();
+      return;
+    }
     transitionTo(STATE_SLEEP);
     return;
   }
@@ -232,6 +238,9 @@ void StateMachine::handleStateSleep() {
     sleep_deadline_ms = millis() + last_decision.sleep_s * 1000;
     sleeping = true;
   }
+  // A downlink can also arrive after an uplink RUI3 sends by itself (MAC answers, FPending):
+  // apply it now; its answer goes out after the next data uplink
+  lora_ptr->processDownlink();
 
   int32_t left_ms = (int32_t)(sleep_deadline_ms - millis());
   if (left_ms <= 0) {
