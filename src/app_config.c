@@ -17,9 +17,11 @@ void cfg_defaults(AppConfig *c) {
   c->vlim_mV[VLIM_MIN] = 2600; c->vlim_mV[VLIM_TX_MIN] = 2800;
   c->vlim_mV[VLIM_CRIT] = 2700; c->vlim_mV[VLIM_FULL] = 3700;
   c->tlim_s[TLIM_MIN] = 600; c->tlim_s[TLIM_MAX] = 3600; c->tlim_s[TLIM_HEARTBEAT] = 10800;
-  c->alpha = 0.5f; c->n_slots = 48; c->horizon = 24; c->f_target = 0.5f; c->k_gain = 1.0f;
+  // f_target 0.7: at 0.5 a 62 h dark weekend drops below V_crit with E_cycle 175 mJ (test_eno)
+  c->alpha = 0.5f; c->n_slots = 48; c->horizon = 24; c->f_target = 0.7f; c->k_gain = 1.0f;
   c->ein_w = 6; c->ein_lambda = 0.05f; c->k_cal = 1.0f;
-  c->e_cycle_uJ = 80000.0f; c->p_sleep_uW = 30.0f; c->p_leak_uW = 5.0f;
+  // E_cycle measured (Current_25Sep_fixdelay): ~58 mC per wake+TX, 175 mJ at 3.0 V
+  c->e_cycle_uJ = 175000.0f; c->p_sleep_uW = 30.0f; c->p_leak_uW = 5.0f;
   c->neh_write = 1;
   c->neh_reg[0] = 0x48; c->neh_reg[1] = 0x67; c->neh_reg[2] = NEH_REG03_AUTO;
   c->neh_reg[3] = 0x20; c->neh_reg[4] = 0x06;

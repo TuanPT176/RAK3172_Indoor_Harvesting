@@ -1,3 +1,5 @@
 build/
 tools/test/t
 *.exe
+tools/provision/fleet.csv
+__pycache__/

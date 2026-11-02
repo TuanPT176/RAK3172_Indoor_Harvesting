@@ -1,0 +1,34 @@
+[
+  {
+    "id": "cs2ttn_in",
+    "type": "mqtt in",
+    "z": "29d7fa16fe0284d0",
+    "name": "Listen to ChirpStack Uplinks (Indoor_Sensor_Harvesting)",
+    "topic": "application/8e45b485-8455-4055-90d9-e560a1caeeed/device/+/event/up",
+    "qos": "1",
+    "datatype": "json",
+    "broker": "0c7961696e8f0ebd",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 260,
+    "y": 520,
+    "wires": [["cs2ttn_fn"]]
+  },
+  {
+    "id": "cs2ttn_fn",
+    "type": "function",
+    "z": "29d7fa16fe0284d0",
+    "name": "ChirpStack to TTN shape",
+    "func": "// Flow 1 and the AVC feed read TTN field names, so keep them unchanged\nlet p = msg.payload;\n// GW Monitor subscribes an overlapping topic on this broker connection, so each uplink arrives twice\nif (context.get(p.deviceInfo.devEui) === p.deduplicationId) return null;\ncontext.set(p.deviceInfo.devEui, p.deduplicationId);\nmsg.payload = {\n    end_device_ids: {\n        device_id: p.deviceInfo.deviceName,\n        dev_eui: p.deviceInfo.devEui.toUpperCase(),\n        dev_addr: (p.devAddr || '').toUpperCase()\n    },\n    received_at: p.time,\n    uplink_message: {\n        f_port: p.fPort,\n        f_cnt: p.fCnt,\n        decoded_payload: p.object\n    }\n};\nreturn msg;",
+    "outputs": 1,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 590,
+    "y": 520,
+    "wires": [["f00ac6ef64a8915c", "332d88aa4c8a1107", "ab5db825f368b81f"]]
+  }
+]

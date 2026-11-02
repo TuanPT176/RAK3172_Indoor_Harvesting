@@ -91,7 +91,7 @@ sau uplink kế tiếp; UART in `[DL] MODE -> OK` và `[DL] SAVE -> OK`. Cách n
 
 Kỳ vọng ngày đầu của MODE 2:
 - H[] còn rỗng, nên P̂_in bám theo P_in hiện tại.
-- E_target = 50 % E_usable (f_target 0.5), vì E_night của một ngày toàn slot "chưa biết" vẫn nhỏ hơn mức này.
+- E_target = 70 % E_usable (f_target 0.7), vì E_night của một ngày toàn slot "chưa biết" vẫn nhỏ hơn mức này.
 - T thay đổi dần (không quá ×2 hoặc ÷2 mỗi chu kỳ, bước 60 s), trong khoảng 600–3600 s.
 - `ATC+HIST=?` bắt đầu có số ở các slot đã đi qua.
 
