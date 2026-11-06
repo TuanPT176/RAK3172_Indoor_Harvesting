@@ -31,9 +31,12 @@ private:
   Adafruit_SHTC3 shtc3;
   Adafruit_LTR303 ltr;
   uint32_t vbat_release_ms = 0;
+  bool sht_ok = false;  // SHTC3 ACKed the last wake-up; the library's read loop hangs forever if it is absent
+  bool ltr_ok = false;  // LTR303 found at boot
 
   float readLux();
   void ltrOn();
+  bool shtWake();
 };
 
 #endif

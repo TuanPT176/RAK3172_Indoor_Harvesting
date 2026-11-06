@@ -1,6 +1,6 @@
 # Tóm tắt code — RAK3172 Indoor Harvesting
 
-Cập nhật: 2026-11-06 (thêm `tools/provision/nodered_link_rx.json`); trước đó 2026-11-02, commit `99842ac` trên nhánh `downlink-config` (downlink cấu hình nhận thêm `ADR`/`DR`/`TXP` và trả lời `OK`/`ERR`, tự nâng DR < 3; đã chạy thật trên harves-2; `tools/provision/` đã chạy thật với harves-1 và harves-2). Firmware Arduino (RAKwireless RUI3 BSP 4.2.4) cho RAK3172
+Cập nhật: 2026-11-06 (thiếu SHTC3 hoặc LTR303 thì vẫn gửi, temp/RH hoặc lux = 0, đã chạy thật trên harves-6; thêm `tools/provision/nodered_link_rx.json`); trước đó 2026-11-02, commit `99842ac` trên nhánh `downlink-config` (downlink cấu hình nhận thêm `ADR`/`DR`/`TXP` và trả lời `OK`/`ERR`, tự nâng DR < 3; đã chạy thật trên harves-2; `tools/provision/` đã chạy thật với harves-1 và harves-2). Firmware Arduino (RAKwireless RUI3 BSP 4.2.4) cho RAK3172
 (STM32WLE5) chạy bằng PV trong nhà → NEH7100 → siêu tụ 10 F. Ba chế độ lập lịch chọn lúc chạy qua UART
 (MODE 0 chu kỳ cố định, MODE 1 ngưỡng baseline, MODE 2 ENO-AP) để so sánh A/B trên cùng phần cứng.
 Bảng lệnh `ATC+` tóm tắt nằm trong [README](../README.md), bản tra cứu đầy đủ theo kiểu RUI3 là
@@ -19,7 +19,7 @@ Bảng lệnh `ATC+` tóm tắt nằm trong [README](../README.md), bản tra c�
 | `src/scheduler.{h,c}` | 171 | **C thuần.** `scheduler_decide()` cho MODE 0/1/2, luật an toàn, `scheduler_set_time_of_day()` |
 | `src/state_machine.{h,cpp}` | 345 | INIT → COLLECT_DECIDE → TRANSMIT → SLEEP |
 | `src/neh7100.{h,cpp}` | 140 | I2C NEH7100: đọc 11 thanh ghi, ghi REG00/01/03/04/05 từ cấu hình, REG03 tự động theo dòng |
-| `src/sensor_manager.{h,cpp}` | 174 | SHTC3 (nhiệt độ, độ ẩm), LTR303 (lux = `lux_k` × lux datasheet, gain 4), ADC Vcap trung bình 8 mẫu |
+| `src/sensor_manager.{h,cpp}` | 192 | SHTC3 (nhiệt độ, độ ẩm), LTR303 (lux = `lux_k` × lux datasheet, gain 4), ADC Vcap trung bình 8 mẫu. Mỗi chu kỳ lệnh wake-up SHTC3 kiêm kiểm tra có mặt: không ACK thì bỏ qua đọc (thư viện Adafruit lặp vô hạn khi SHTC3 không trả lời) và gửi temp/RH = 0; LTR303 không thấy lúc boot thì lux = 0, không chờ mẫu. `begin()` đánh thức SHTC3 trước, vì reset chỉ MCU (ATZ, nạp firmware) để nó ở trạng thái ngủ |
 | `src/ltr303_lux.h` | 20 | **C thuần.** Công thức lux LTR-303 (datasheet Appendix A, 3 dải theo tỉ lệ IR) |
 | `src/LoRaWAN.{h,cpp}` | 186 | Đọc thông số RUI3, nâng DR lên `LW_MIN_DR` = 3 nếu DR nhỏ hơn, join OTAA có backoff, payload v2, nhận downlink và gửi trả lời |
 | `tools/test/*.c` | 244 | Unit test gcc cho cấu hình, MODE 0/1 và ENO-AP |
@@ -134,7 +134,7 @@ báo lỗi cho gói này, nên `Format for InfluxDB` của Node-RED bỏ qua nó
 ## Build, test, simulator
 
 - **Firmware:** `arduino-cli compile --fqbn rak_rui:stm32:WisDuoRAK3172EvaluationBoard`, nạp bằng `arduino-cli upload -p COM19 …`.
-  - ROM thật là **196 518 / 200 704 B (97.9 %)**, còn trống 4 186 B (đo ngày 2026-11-02; downlink radio, trả lời, nâng DR và xử lý downlink lúc ngủ tốn 584 B). Con số arduino-cli in ra (88 %) chỉ tính `.text` + `.data`, bỏ qua `.rodata`; muốn đo đúng thì dùng `arm-none-eabi-size -A`.
+  - ROM thật là **196 616 / 200 704 B (98.0 %)**, còn trống 4 088 B (đo ngày 2026-11-06 sau khi bỏ qua cảm biến thiếu, +98 B; trước đó 196 518 B ngày 2026-11-02; downlink radio, trả lời, nâng DR và xử lý downlink lúc ngủ tốn 584 B). Con số arduino-cli in ra (88 %) chỉ tính `.text` + `.data`, bỏ qua `.rodata`; muốn đo đúng thì dùng `arm-none-eabi-size -A`.
   - RAM khoảng 73 %.
 - **Unit test (gcc, ví dụ MSYS2 ucrt64):** `tools/test/test_config_sched.c` (cấu hình, CRC, parser số thực, công thức lux LTR303, MODE 0/1) và `tools/test/test_eno.c` (10 ca: tụ đầy, đêm 14 h, cuối tuần 62 h, ánh sáng ổn định, V < V_crit, slot quay vòng, H rỗng, NEH lỗi, k_cal hội tụ, đặt giờ). Lệnh chạy có trong README.
 - **Simulator:** `python tools/sim/sim.py tools/sim/traces/office_week.csv --repeat 3 [--plot sim.png]`.

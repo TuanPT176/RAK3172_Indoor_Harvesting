@@ -16,12 +16,14 @@ void SensorManager::releaseVbatPin() {
 }
 
 void SensorManager::begin() {
+  Wire.begin();
+  shtWake();  // an MCU-only reset (ATZ, flashing) leaves SHTC3 asleep, and asleep it fails begin()'s address probe
   if (!shtc3.begin()) {
     Serial.println("SHTC3 not found");
   } else Serial.println("Found SHTC3 sensor");
   analogReadResolution(12);
-  Wire.begin();
-  if (!ltr.begin()) {
+  ltr_ok = ltr.begin();
+  if (!ltr_ok) {
     Serial.println("LTR303 not found!");
   } else {
     Serial.println("LTR303 OK");
@@ -35,12 +37,15 @@ void SensorManager::begin() {
 }
 
 SensorData SensorManager::read() {
-  SensorData d;
-  sensors_event_t humidity, temp;
-  shtc3.getEvent(&humidity, &temp);
-
-  d.temp = (int16_t)lroundf(temp.temperature * 100);  // 0.01 °C
-  d.humi = humidity.relative_humidity;
+  SensorData d = {};  // temp and RH stay 0 when SHTC3 is missing
+  if (sht_ok) {
+    sensors_event_t humidity, temp;
+    shtc3.getEvent(&humidity, &temp);
+    d.temp = (int16_t)lroundf(temp.temperature * 100);  // 0.01 °C
+    d.humi = humidity.relative_humidity;
+  } else {
+    Serial.println("SHTC3 missing, temp/RH = 0");
+  }
 
   const float ADC_MAX = 4095.0;     // 12-bit ADC
   const float VOLTAGE_DIVIDER = 3.0;
@@ -80,6 +85,10 @@ SensorData SensorManager::read() {
 
 // Waits for a fresh LTR303 sample (sensor enabled), prints it, returns lux_k * datasheet lux (0 if none/invalid)
 float SensorManager::readLux() {
+  if (!ltr_ok) {
+    Serial.println("Lux: no LTR303");
+    return 0;
+  }
   // LTR303: first sample is ready ~wake-up + integration time after enable
   uint32_t t0 = millis();
   while (!ltr.newDataAvailable() && millis() - t0 < LTR_WAIT_MS) {
@@ -122,13 +131,19 @@ void SensorManager::SensorSleep() {
   Serial.println("Sensors → Sleep");
 }
 
-void SensorManager::SensorWake() {
+// SHTC3 wake-up command; its ACK doubles as the presence check before each read
+bool SensorManager::shtWake() {
   Wire.beginTransmission(0x70);
   Wire.write(0x35);
   Wire.write(0x17);
-  Wire.endTransmission();
+  sht_ok = Wire.endTransmission() == 0;
   delay(1);  // SHTC3 wake-up: 240 us max
-  ltrOn();  // read() waits for the first LTR303 sample
+  return sht_ok;
+}
+
+void SensorManager::SensorWake() {
+  shtWake();
+  if (ltr_ok) ltrOn();  // read() waits for the first LTR303 sample
 
   Serial.println("Sensors → Wake");
 }
