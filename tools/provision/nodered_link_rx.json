@@ -1,0 +1,40 @@
+[
+  {
+    "id": "link_rx_fn",
+    "type": "function",
+    "z": "29d7fa16fe0284d0",
+    "name": "Link quality per gateway",
+    "func": "// One point per gateway, tagged by device name, so OTAA rejoins (new DevAddr, FCnt 0) keep one series\nlet p = msg.payload, dev, fcnt, dr, sf, t, rows;\nif (p.deviceInfo) {                 // ChirpStack v4 event\n    // GW Monitor subscribes an overlapping topic on this broker connection, so each uplink arrives twice\n    if (context.get(p.deviceInfo.devEui) === p.deduplicationId) return null;\n    context.set(p.deviceInfo.devEui, p.deduplicationId);\n    dev = p.deviceInfo.deviceName;\n    fcnt = p.fCnt || 0;              // protobuf JSON omits zero values\n    dr = p.dr;\n    sf = p.txInfo && p.txInfo.modulation && p.txInfo.modulation.lora && p.txInfo.modulation.lora.spreadingFactor;\n    t = p.time;\n    rows = (p.rxInfo || []).map(g => [g.gatewayId, g.rssi, g.snr || 0]);\n} else if (p.uplink_message && p.end_device_ids) {   // TTN v3\n    let u = p.uplink_message, lr = u.settings && u.settings.data_rate && u.settings.data_rate.lora;\n    dev = p.end_device_ids.device_id;\n    fcnt = u.f_cnt || 0;\n    sf = lr && lr.spreading_factor;\n    t = p.received_at;\n    // EUI, as ChirpStack reports it, so one gateway is one column whichever server heard it; Packet Broker has none\n    rows = (u.rx_metadata || []).map(g => [g.gateway_ids && (g.gateway_ids.eui || g.gateway_ids.gateway_id), g.rssi !== undefined ? g.rssi : g.channel_rssi, g.snr || 0]);\n} else return null;\nif (dr === undefined) dr = sf ? 12 - sf : 0;   // AS923 BW125: SF12 = DR0\nrows = rows.filter(r => r[0] && typeof r[1] === 'number');\nif (!dev || !rows.length) return null;\nlet ms = Date.parse(t);\nmsg.payload = rows.map(([gw, rssi, snr]) => {\n    let f = { fcnt: fcnt, dr: dr, rssi: rssi, snr: snr };\n    if (!isNaN(ms)) f.time = ms;\n    return [f, { device_eui: dev, gateway: String(gw).toLowerCase() }];\n});\nreturn msg;\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 930,
+    "y": 440,
+    "wires": [
+      [
+        "link_rx_db"
+      ]
+    ]
+  },
+  {
+    "id": "link_rx_db",
+    "type": "influxdb out",
+    "z": "29d7fa16fe0284d0",
+    "influxdb": "5256d1faadbf1cae",
+    "name": "Link_RX_DB2",
+    "measurement": "link_rx",
+    "precision": "",
+    "retentionPolicy": "",
+    "database": "database",
+    "precisionV18FluxV20": "ms",
+    "retentionPolicyV18Flux": "",
+    "org": "ttlab",
+    "bucket": "raingauge",
+    "x": 1210,
+    "y": 440,
+    "wires": []
+  }
+]

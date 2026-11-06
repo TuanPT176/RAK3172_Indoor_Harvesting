@@ -1,6 +1,6 @@
 # Tóm tắt code — RAK3172 Indoor Harvesting
 
-Cập nhật: 2026-11-02, commit `99842ac` trên nhánh `downlink-config` (downlink cấu hình nhận thêm `ADR`/`DR`/`TXP` và trả lời `OK`/`ERR`, tự nâng DR < 3; đã chạy thật trên harves-2; `tools/provision/` đã chạy thật với harves-1 và harves-2). Firmware Arduino (RAKwireless RUI3 BSP 4.2.4) cho RAK3172
+Cập nhật: 2026-11-06 (thêm `tools/provision/nodered_link_rx.json`); trước đó 2026-11-02, commit `99842ac` trên nhánh `downlink-config` (downlink cấu hình nhận thêm `ADR`/`DR`/`TXP` và trả lời `OK`/`ERR`, tự nâng DR < 3; đã chạy thật trên harves-2; `tools/provision/` đã chạy thật với harves-1 và harves-2). Firmware Arduino (RAKwireless RUI3 BSP 4.2.4) cho RAK3172
 (STM32WLE5) chạy bằng PV trong nhà → NEH7100 → siêu tụ 10 F. Ba chế độ lập lịch chọn lúc chạy qua UART
 (MODE 0 chu kỳ cố định, MODE 1 ngưỡng baseline, MODE 2 ENO-AP) để so sánh A/B trên cùng phần cứng.
 Bảng lệnh `ATC+` tóm tắt nằm trong [README](../README.md), bản tra cứu đầy đủ theo kiểu RUI3 là
@@ -29,6 +29,7 @@ Bảng lệnh `ATC+` tóm tắt nằm trong [README](../README.md), bản tra c�
 | `tools/provision/provision.py` + test | 454 | Chuyển node ABP từ TTN sang ChirpStack hàng loạt qua `fleet.csv` (gitignored, chứa key) |
 | `tools/provision/grafana_packet_quality.json` | 1 | Bản lưu dashboard Grafana `Chất lượng gói tin`: tỉ lệ nhận theo FCnt, RSSI, SNR, DR, gateway nghe được, đọc từ `dev_rx` trong bucket `lorawan_gw`. Cùng các panel này đã gộp vào `Indoor Harvesting Sensor` (version 22) và bản `Indoor Harvesting Sensor (Public)` cố định 3 node harves |
 | `tools/provision/nodered_chirpstack_in.json` | 34 | Bản lưu hai node đã deploy vào Flow 1: nhận uplink ChirpStack, đổi sang trường TTN rồi vào `Format for InfluxDB`. Import lại sẽ mất ba dây ra node cũ, phải nối tay |
+| `tools/provision/nodered_link_rx.json` + test | 67 | Bản lưu hai node deploy vào Flow 1 ngày 2026-11-06: từ event gốc của ChirpStack và TTN ghi mỗi gateway một điểm vào measurement `link_rx` (bucket `raingauge`, tag `device_eui` = tên thiết bị, `gateway` = EUI viết thường; field `fcnt`, `dr`, `rssi`, `snr`). Dây vào từ cả ba node MQTT in. Panel 20-25 của `Indoor Harvesting Sensor` (version 27) đọc từ đây nên không phụ thuộc DevAddr; node OTAA join lại vẫn giữ một series. Bản lưu `grafana_packet_quality.json` và bản Public vẫn đọc `dev_rx` |
 
 Ba module C thuần (`app_config`, `energy_model`, `scheduler`) không gọi API RUI3/Arduino, nên được biên dịch
 nguyên trạng cho firmware, unit test và simulator.
